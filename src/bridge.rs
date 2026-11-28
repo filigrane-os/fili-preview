@@ -343,6 +343,10 @@ pub mod qobject {
         // Every annotation, JSON [{page, index, type, r, contents}]
         #[qinvokable]
         fn annotations(self: &EpDocument) -> QString;
+        // The annotations of one page, JSON [{index, type, r, contents, font, size, color}] (a text block clicked again)
+        #[qinvokable]
+        #[cxx_name = "annotsOn"]
+        fn annots_on(self: &EpDocument, page: i32) -> QString;
         #[qinvokable]
         #[cxx_name = "deleteAnnotation"]
         fn delete_annotation(self: Pin<&mut EpDocument>, page: i32, index: i32) -> bool;
@@ -1579,6 +1583,30 @@ impl qobject::EpDocument {
             out
         });
         QString::from(&serde_json::to_string(&list).unwrap())
+    }
+
+    pub fn annots_on(&self, page: i32) -> QString {
+        if !self.opened || !self.pdf || self.locked {
+            return QString::from("[]");
+        }
+        let id = self.doc_id as u32;
+        let list = engine::call(move |mu| mu.annots(id, page).unwrap_or_default());
+        let hex = |c: [f32; 3]| {
+            format!(
+                "#{:02x}{:02x}{:02x}",
+                (c[0] * 255.0).round() as u8,
+                (c[1] * 255.0).round() as u8,
+                (c[2] * 255.0).round() as u8
+            )
+        };
+        let v: Vec<_> = list
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                json!({ "index": i, "type": a.kind, "r": a.rect, "contents": a.contents, "font": a.font, "size": a.size, "color": hex(a.rgb) })
+            })
+            .collect();
+        QString::from(&serde_json::to_string(&v).unwrap())
     }
 
     pub fn delete_annotation(mut self: Pin<&mut Self>, page: i32, index: i32) -> bool {

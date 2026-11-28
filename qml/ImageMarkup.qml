@@ -16,9 +16,23 @@ Item {
     property var pts: []
     property bool drawing: false
     onToolChanged: placer.commit()
+    // A click of the Text tool: on a text block already there it opens again, with its font, size and colour; elsewhere a new one
+    function clickText(p) {
+        // On a text already there: it opens again, with its font, size and colour
+        const i = m.marks.findIndex(k => k.kind === "text" && p.x >= k.pts[0].x && p.x <= k.pts[0].x + (k.w || 0) && p.y >= k.pts[0].y && p.y <= k.pts[0].y + (k.h || 0));
+        if (i >= 0) {
+            const k = m.marks[i];
+            m.host.imageFont = k.family || "Jost";
+            m.host.imageTextSize = k.size;
+            m.host.markupColor = k.color;
+            m.host.view.marks = m.marks.filter((_, j) => j !== i);
+            placer.startWith(Qt.point(k.pts[0].x, k.pts[0].y), k.text);
+        } else
+            placer.start(p);
+    }
     Connections {
         target: m.host
-        function onTextRequested(page, x, y) { if (true) placer.start(Qt.point(x, y)); }
+        function onTextRequested(page, x, y) { if (true) m.clickText(Qt.point(x, y)); }
     }
 
     // Text tool: typed in place, in the font and weight the markup is drawn with
@@ -32,7 +46,7 @@ Item {
         family: m.host.imageFont
         weight: Font.DemiBold
         pad: 0
-        onCommitted: (text, w, h) => m.host.addImageMark({ kind: "text", pts: [{ x: at.x, y: at.y }], text: text, color: m.host.markupColor, width: m.host.markupWidth, size: size, family: family, line: h / Math.max(1, text.split("\n").length) })
+        onCommitted: (text, w, h) => m.host.addImageMark({ kind: "text", pts: [{ x: at.x, y: at.y }], text: text, color: m.host.markupColor, width: m.host.markupWidth, size: size, family: family, w: w, h: h, line: h / Math.max(1, text.split("\n").length) })
     }
     onMarksChanged: canvas.requestPaint()
     onZoomChanged: canvas.requestPaint()
@@ -126,7 +140,7 @@ Item {
                 return;
             }
             if (m.tool === "text") {
-                placer.start(p);
+                m.clickText(p);
                 return;
             }
             if (m.tool === "steps") {

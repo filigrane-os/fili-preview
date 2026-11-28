@@ -47,6 +47,9 @@ struct RawAnnot {
     x1: c_float,
     y1: c_float,
     contents: *mut c_char,
+    font: [c_char; 32],
+    size: c_float,
+    rgb: [c_float; 3],
 }
 
 #[repr(C)]
@@ -189,6 +192,10 @@ pub struct Annot {
     pub kind: i32,
     pub rect: [f32; 4],
     pub contents: String,
+    // Free text: font name, size, colour
+    pub font: String,
+    pub size: f32,
+    pub rgb: [f32; 3],
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -453,8 +460,17 @@ impl Mu {
             return if n == 0 { Ok(Vec::new()) } else { Err(last_error()) };
         }
         let raw = unsafe { std::slice::from_raw_parts(p, n as usize) };
-        let out =
-            raw.iter().map(|r| Annot { kind: r.kind, rect: [r.x0, r.y0, r.x1, r.y1], contents: text_of(r.contents) }).collect();
+        let out = raw
+            .iter()
+            .map(|r| Annot {
+                kind: r.kind,
+                rect: [r.x0, r.y0, r.x1, r.y1],
+                contents: text_of(r.contents),
+                font: text_of(r.font.as_ptr()),
+                size: r.size,
+                rgb: r.rgb,
+            })
+            .collect();
         unsafe { ep_free_annots(p, n) };
         Ok(out)
     }

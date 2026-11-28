@@ -720,6 +720,10 @@ typedef struct {
 	int type;
 	float x0, y0, x1, y1;
 	char *contents;
+	/* A free text: its font (Helv, TiRo, Cour...), size and colour, to edit it again */
+	char font[32];
+	float size;
+	float rgb[3];
 } ep_annot;
 
 /* Annotations of a page (type is MuPDF's enum pdf_annot_type), for the sidebar and to remove one */
@@ -744,7 +748,19 @@ ep_annot *ep_annots(fz_context *ctx, fz_document *doc, int number, int *n)
 			int i = 0;
 			for (pdf_annot *a = pdf_first_annot(ctx, page); a; a = pdf_next_annot(ctx, a), i++) {
 				fz_rect r = pdf_bound_annot(ctx, a);
-				v[i] = (ep_annot){pdf_annot_type(ctx, a), r.x0, r.y0, r.x1, r.y1, dup(pdf_annot_contents(ctx, a))};
+				v[i] = (ep_annot){pdf_annot_type(ctx, a), r.x0, r.y0, r.x1, r.y1, dup(pdf_annot_contents(ctx, a)), {0}, 0, {0, 0, 0}};
+				if (v[i].type == PDF_ANNOT_FREE_TEXT) {
+					float c[4] = {0, 0, 0, 0};
+					int n = 0;
+					pdf_annot_default_appearance_unmapped(ctx, a, v[i].font, sizeof v[i].font, &v[i].size, &n, c);
+					if (n == 1)
+						v[i].rgb[0] = v[i].rgb[1] = v[i].rgb[2] = c[0];
+					else if (n == 3)
+						v[i].rgb[0] = c[0], v[i].rgb[1] = c[1], v[i].rgb[2] = c[2];
+					else if (n == 4)
+						for (int k = 0; k < 3; k++)
+							v[i].rgb[k] = (1 - c[k]) * (1 - c[3]);
+				}
 			}
 		}
 	}

@@ -15,9 +15,20 @@ Item {
     property var pts: []
     property bool drawing: false
     onToolChanged: placer.commit()
+    // A click of the Text tool: on a text block already there it opens again, with its font, size and colour; elsewhere a new one
+    function clickText(p) {
+        // On a text block already there: it opens again, with its font, size and colour
+        const hit = JSON.parse(m.host.doc.annotsOn(m.page)).find(a => a.type === 2 && p.x >= a.r[0] && p.x <= a.r[2] && p.y >= a.r[1] && p.y <= a.r[3]);
+        if (hit) {
+            m.host.takeTextStyle(hit.font, hit.size, hit.color);
+            m.host.doc.deleteAnnotation(m.page, hit.index);
+            placer.startWith(Qt.point(hit.r[0], hit.r[1]), hit.contents);
+        } else
+            placer.start(p);
+    }
     Connections {
         target: m.host
-        function onTextRequested(page, x, y) { if (page === m.page) placer.start(Qt.point(x, y)); }
+        function onTextRequested(page, x, y) { if (page === m.page) m.clickText(Qt.point(x, y)); }
     }
 
     // Text tool: typed in place, in the font MuPDF writes it with (Helvetica, here Nimbus Sans, its metric twin)
@@ -79,7 +90,7 @@ Item {
                 return;
             }
             if (m.tool === "text") {
-                placer.start(p);
+                m.clickText(p);
                 return;
             }
             if (m.tool === "note" || m.tool === "signature") {

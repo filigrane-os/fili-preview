@@ -99,6 +99,7 @@ ApplicationWindow {
         search.text = tabs[i].doc.query;
     }
     function closeTab(i, force) {
+        finishTyping();
         if (i < 0 || i >= tabs.length)
             return;
         const t = tabs[i];
@@ -140,6 +141,7 @@ ApplicationWindow {
         Fili.publishContext("");
     }
     function quit() {
+        finishTyping();
         const dirty = tabs.findIndex(t => isDirty(t));
         if (dirty >= 0) {
             select(dirty);
@@ -649,6 +651,7 @@ ApplicationWindow {
         }
     }
     function saveCurrent(then) {
+        finishTyping();
         if (view.image) {
             // A screenshot from the clipboard goes to the screenshot folder; a picture of a folder is saved over itself
             const dest = tab.clipboard ? Fili.screenshotPath() : "";
@@ -731,6 +734,20 @@ ApplicationWindow {
     signal textRequested(int page, real x, real y)
     onMarkupToolChanged: if (textEditor) textEditor.commit()
     onMarkupOnChanged: if (textEditor) textEditor.commit()
+    // The text being typed is laid down before anything that leaves it: another tab, a save, closing
+    function finishTyping() {
+        if (textEditor)
+            textEditor.commit();
+    }
+    // The bar takes the style of a text block opened again
+    function takeTextStyle(font, size, color) {
+        if (["Helv", "TiRo", "Cour"].includes(font))
+            pdfFont = font;
+        if (size > 0)
+            pdfTextSize = Math.round(size);
+        if (/^#[0-9a-f]{6}$/.test(color))
+            markupColor = color;
+    }
     readonly property bool markupShown: markupOn && doc !== null && doc.editable && !slideshow
     property string markupTool: "highlight"
     property string markupColor: /^#[0-9a-fA-F]{6}$/.test(Fili.setting("markup", "color")) ? Fili.setting("markup", "color").toLowerCase() : "#e5484d"
@@ -739,7 +756,10 @@ ApplicationWindow {
     property var redoMarks: []
     // The list field of a form whose choices are shown
     property var choiceField: null
-    onCurrentChanged: redoMarks = []
+    onCurrentChanged: {
+        redoMarks = [];
+        finishTyping();
+    }
     function toggleMarkup() {
         markupOn = !markupOn;
         if (markupOn)

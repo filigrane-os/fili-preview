@@ -109,7 +109,11 @@ Rectangle {
                 model: bar.image ? bar.host.imageFonts.map(f => ({ label: f, value: f })) : bar.host.pdfFonts
                 current: bar.image ? bar.host.imageFont : bar.host.pdfFont
                 placeholder: Fili.tr("Font")
-                onPicked: v => bar.image ? bar.host.imageFont = v : bar.host.pdfFont = v
+                onPicked: v => {
+                    bar.image ? bar.host.imageFont = v : bar.host.pdfFont = v;
+                    if (bar.host.textEditor)
+                        bar.host.textEditor.refocus();
+                }
                 Accessible.name: Fili.tr("Font")
             }
             FiliSelect {
@@ -118,7 +122,11 @@ Rectangle {
                 model: bar.host.textSizes.map(n => ({ label: n + (bar.image ? " px" : " pt"), value: n }))
                 current: bar.image ? bar.host.imageTextSize : bar.host.pdfTextSize
                 placeholder: Fili.tr("Size")
-                onPicked: v => bar.image ? bar.host.imageTextSize = v : bar.host.pdfTextSize = v
+                onPicked: v => {
+                    bar.image ? bar.host.imageTextSize = v : bar.host.pdfTextSize = v;
+                    if (bar.host.textEditor)
+                        bar.host.textEditor.refocus();
+                }
                 Accessible.name: Fili.tr("Size")
             }
             Item { width: FiliTheme.space2; height: 1 }
@@ -134,7 +142,14 @@ Rectangle {
                 color: modelData
                 border.width: bar.host.markupColor === modelData ? 2 : 1
                 border.color: bar.host.markupColor === modelData ? FiliTheme.accentColor : FiliTheme.border
-                MouseArea { anchors.fill: parent; onClicked: bar.host.markupColor = swatch.modelData }
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: {
+                        bar.host.markupColor = swatch.modelData;
+                        if (bar.host.textEditor)
+                            bar.host.textEditor.refocus();
+                    }
+                }
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: swatch.modelData
             }

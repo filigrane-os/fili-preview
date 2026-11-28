@@ -1,6 +1,7 @@
 // Text typed in place, like the Text tool of Preview: a click of the Text tool puts a caret on the document, what is typed shows
-// at once where it goes, in its font, size and colour. Return starts a new line; a click elsewhere, Esc, Ctrl+Return or another
-// tool lays it down (`committed`, the text and its size in units of the document); empty, it is dropped.
+// at once where it goes, in its font, size and colour. Return starts a new line; a click elsewhere on the document, Esc,
+// Ctrl+Return, another tool or another tab lays it down (`committed`, the text and its size in units of the document); empty,
+// it is dropped. The focus may go to the Markup bar (font, size, colour) without ending it: the text stays open and follows.
 import QtQuick
 import Fili.UI
 
@@ -20,9 +21,12 @@ Item {
     signal committed(string text, real w, real h)
     anchors.fill: parent
 
-    function start(p) {
+    function start(p) { startWith(p, ""); }
+    // An existing block clicked again: its text, ready to change, the caret at its end
+    function startWith(p, text) {
         at = p;
-        edit.text = "";
+        edit.text = text;
+        edit.cursorPosition = text.length;
         edit.visible = true;
         edit.forceActiveFocus();
         host.textEditor = t;
@@ -37,6 +41,11 @@ Item {
         if (text !== "")
             committed(text, (edit.contentWidth + 2 * pad * zoom) / zoom, (edit.contentHeight + 2 * pad * zoom) / zoom);
         edit.text = "";
+    }
+    // Back to the text after a choice in the Markup bar
+    function refocus() {
+        if (edit.visible)
+            edit.forceActiveFocus();
     }
     // Typing from a script (ctl mark, tests)
     function type(s) { edit.insert(edit.cursorPosition, s); }
@@ -74,7 +83,6 @@ Item {
                 e.accepted = true;
             }
         }
-        onActiveFocusChanged: if (!activeFocus) t.commit()
         Accessible.name: "Text"
     }
 }
