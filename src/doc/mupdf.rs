@@ -107,6 +107,7 @@ unsafe extern "C" {
     fn ep_pdf_unsaved(ctx: *mut FzContext, doc: *mut FzDocument) -> c_int;
     fn ep_pdf_save(ctx: *mut FzContext, doc: *mut FzDocument, path: *const c_char, clean: c_int, strip: c_int) -> c_int;
     fn ep_write_pdf(ctx: *mut FzContext, doc: *mut FzDocument, path: *const c_char) -> c_int;
+    fn ep_page_sizes(ctx: *mut FzContext, doc: *mut FzDocument, n: c_int, out: *mut c_float) -> c_int;
     fn ep_pdf_save_plain(ctx: *mut FzContext, doc: *mut FzDocument, path: *const c_char) -> c_int;
     fn ep_pdf_reduce(
         ctx: *mut FzContext,
@@ -311,6 +312,15 @@ impl Mu {
 
     pub fn is_pdf(&self, id: u32) -> bool {
         self.doc(id).is_ok_and(|d| unsafe { ep_is_pdf(self.ctx, d) } != 0)
+    }
+
+    /// Width and height in points of every page (a PDF without loading its pages); a page that cannot be read gets US Letter
+    pub fn page_sizes(&self, id: u32) -> Result<Vec<[f32; 2]>, String> {
+        let d = self.doc(id)?;
+        let n = self.count(id)?.max(0);
+        let mut out = vec![0f32; 2 * n as usize];
+        self.check(unsafe { ep_page_sizes(self.ctx, d, n, out.as_mut_ptr()) })?;
+        Ok(out.chunks(2).map(|c| if c[0] >= 1.0 && c[1] >= 1.0 { [c[0], c[1]] } else { [612.0, 792.0] }).collect())
     }
 
     pub fn bounds(&self, id: u32, page: i32) -> Result<[f32; 4], String> {
@@ -561,5 +571,59 @@ impl Mu {
         let d = self.doc(id)?;
         let v = value.map(c_string).transpose()?;
         self.check(unsafe { ep_widget_set(self.ctx, d, page, index, v.as_ref().map_or(std::ptr::null(), |v| v.as_ptr())) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sizes read from the page tree are those of the loaded pages (crop box, rotation), for every kind of page
+    #[test]
+    fn page_sizes_match_the_loaded_pages() {
+        let dir = std::env::temp_dir().join(format!("epreuve-sizes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("p.png");
+        image::RgbImage::from_pixel(300, 200, image::Rgb([200, 10, 10])).save(&png).unwrap();
+        let mut mu = Mu::new().unwrap();
+        mu.open(1, &png.display().to_string()).unwrap();
+        mu.new_pdf(2).unwrap();
+        for _ in 0..3 {
+            mu.copy_page(2, -1, 1, 0).unwrap();
+        }
+        mu.rotate_page(2, 1, 90).unwrap();
+        let pdf = dir.join("p.pdf");
+        mu.save_pdf(2, &pdf.display().to_string(), false, false).unwrap();
+        mu.open(3, &pdf.display().to_string()).unwrap();
+        let sizes = mu.page_sizes(3).unwrap();
+        assert_eq!(sizes.len(), 3);
+        for (i, s) in sizes.iter().enumerate() {
+            let b = mu.bounds(3, i as i32).unwrap();
+            assert!((s[0] - (b[2] - b[0])).abs() < 0.01 && (s[1] - (b[3] - b[1])).abs() < 0.01, "page {i}: {s:?} vs {b:?}");
+        }
+        assert!(sizes[1][0] < sizes[1][1] && sizes[0][0] > sizes[0][1], "the turned page is upright: {sizes:?}");
+        // A picture is not a PDF: its page is loaded
+        assert_eq!(mu.page_sizes(1).unwrap().len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// `EPREUVE_BENCH=FILE cargo test --release bench_page_sizes -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn bench_page_sizes() {
+        let path = std::env::var("EPREUVE_BENCH").unwrap();
+        let mut mu = Mu::new().unwrap();
+        mu.open(1, &path).unwrap();
+        let n = mu.count(1).unwrap();
+        let t = std::time::Instant::now();
+        let fast = mu.page_sizes(1).unwrap();
+        let t_fast = t.elapsed();
+        mu.open(2, &path).unwrap();
+        let t = std::time::Instant::now();
+        let slow: Vec<_> = (0..n).map(|i| mu.bounds(2, i).unwrap()).collect();
+        let t_slow = t.elapsed();
+        println!("{n} pages: page tree {t_fast:?}, loaded pages {t_slow:?}");
+        assert_eq!(fast.len(), slow.len());
     }
 }

@@ -1215,102 +1215,116 @@ ApplicationWindow {
                         height: size[1] * scale + FiliTheme.space2 + FiliTheme.sizeSmall + FiliTheme.space3
                         // Drawn only once it comes near the visible part of the sidebar
                         readonly property real topY: thumbsSection.y + FiliTheme.sideRowHeight + FiliTheme.space4 + y
-                        readonly property bool inView: !thumbsSection.folded && topY + height > side.flick.contentY - 300 && topY < side.flick.contentY + side.flick.height + 300
-                        Rectangle {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: FiliTheme.space1
-                            width: pv.width + 8
-                            height: pv.height + 8
-                            radius: FiliTheme.radiusControl
-                            color: thumb.current || thumb.picked ? FiliTheme.selection : "transparent"
-                            border.width: thumb.current || thumb.picked ? 1 : 0
-                            border.color: FiliTheme.accentColor
-                        }
-                        Rectangle {
-                            x: pv.x - 1
-                            y: pv.y - 1
-                            width: pv.width + 2
-                            height: pv.height + 2
-                            color: "#ffffff"
-                            border.width: 1
-                            border.color: FiliTheme.border
-                        }
-                        PageView {
-                            id: pv
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: FiliTheme.space1 + 4
-                            width: thumb.size[0] * thumb.scale
-                            height: thumb.size[1] * thumb.scale
-                            readonly property var key: [win.doc ? win.doc.docId : 0, thumb.index, thumb.scale, win.view && win.view.view ? win.view.view.dpr : 1, win.doc ? win.doc.revision : 0, thumb.inView, width]
-                            onKeyChanged: if (thumb.inView) show(key[0], key[1], key[2], key[3], key[4], 0, 0, 0, 0, true)
-                        }
-                        Text {
-                            anchors { horizontalCenter: parent.horizontalCenter; top: pv.bottom; topMargin: FiliTheme.space1 + 4 }
-                            text: (thumb.index + 1) + (win.marks.includes(thumb.index) ? "  ★" : "")
-                            font.family: FiliTheme.font
-                            font.pixelSize: FiliTheme.sizeSmall
-                            font.weight: thumb.current ? FiliTheme.weightAccent : Font.Normal
-                            color: thumb.current ? FiliTheme.accentColor : FiliTheme.textSecondary
-                        }
-                        // Click: show the page (Ctrl / Shift: pick pages for the operations); drag: move it, or onto a tab
-                        MouseArea {
-                            id: thumbArea
+                        // (y is 0 for every delegate until the column lays them out: only the first page is really there)
+                        readonly property bool inView: !thumbsSection.folded && (index === 0 || y > 0) && topY + height > side.flick.contentY - 300 && topY < side.flick.contentY + side.flick.height + 300
+                        // The thumbnail itself only near the visible part of the sidebar: an empty box of the right height elsewhere
+                        // (a book of 1500 pages would otherwise hold 1500 page views, their mouse and drop areas)
+                        Loader {
                             anchors.fill: parent
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            property point start
-                            onPressed: m => start = Qt.point(m.x, m.y)
-                            onPositionChanged: m => {
-                                if (!pressed || ghost.Drag.active || Math.abs(m.x - start.x) + Math.abs(m.y - start.y) < 8)
-                                    return;
-                                const p = mapToItem(ghost.parent, m.x, m.y);
-                                ghost.page = thumb.index;
-                                ghost.docId = win.doc.docId;
-                                ghost.x = p.x - ghost.width / 2;
-                                ghost.y = p.y - ghost.height / 2;
-                                ghost.Drag.active = true;
-                            }
-                            drag.target: ghost.Drag.active ? ghost : null
-                            onReleased: {
-                                if (ghost.Drag.active) {
-                                    ghost.Drag.drop();
-                                    ghost.Drag.active = false;
+                            active: thumb.inView
+                            sourceComponent: Component {
+                                Item {
+                                    Rectangle {
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        y: FiliTheme.space1
+                                        width: pv.width + 8
+                                        height: pv.height + 8
+                                        radius: FiliTheme.radiusControl
+                                        color: thumb.current || thumb.picked ? FiliTheme.selection : "transparent"
+                                        border.width: thumb.current || thumb.picked ? 1 : 0
+                                        border.color: FiliTheme.accentColor
+                                }
+                                Rectangle {
+                                    x: pv.x - 1
+                                    y: pv.y - 1
+                                    width: pv.width + 2
+                                    height: pv.height + 2
+                                    color: "#ffffff"
+                                    border.width: 1
+                                    border.color: FiliTheme.border
+                                }
+                                PageView {
+                                    id: pv
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: FiliTheme.space1 + 4
+                                    width: thumb.size[0] * thumb.scale
+                                    height: thumb.size[1] * thumb.scale
+                                    readonly property var key: [win.doc ? win.doc.docId : 0, thumb.index, thumb.scale, win.view && win.view.view ? win.view.view.dpr : 1, win.doc ? win.doc.revision : 0, thumb.inView, width]
+                                    onKeyChanged: if (thumb.inView) show(key[0], key[1], key[2], key[3], key[4], 0, 0, 0, 0, true)
+                                    Component.onCompleted: show(key[0], key[1], key[2], key[3], key[4], 0, 0, 0, 0, true)
+                                    // Gone with the view: its render, if still queued, is dropped
+                                    Component.onDestruction: forget()
+                                }
+                                Text {
+                                    anchors { horizontalCenter: parent.horizontalCenter; top: pv.bottom; topMargin: FiliTheme.space1 + 4 }
+                                    text: (thumb.index + 1) + (win.marks.includes(thumb.index) ? "  ★" : "")
+                                    font.family: FiliTheme.font
+                                    font.pixelSize: FiliTheme.sizeSmall
+                                    font.weight: thumb.current ? FiliTheme.weightAccent : Font.Normal
+                                    color: thumb.current ? FiliTheme.accentColor : FiliTheme.textSecondary
+                                }
+                                // Click: show the page (Ctrl / Shift: pick pages for the operations); drag: move it, or onto a tab
+                                MouseArea {
+                                    id: thumbArea
+                                    anchors.fill: parent
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    property point start
+                                    onPressed: m => start = Qt.point(m.x, m.y)
+                                    onPositionChanged: m => {
+                                        if (!pressed || ghost.Drag.active || Math.abs(m.x - start.x) + Math.abs(m.y - start.y) < 8)
+                                            return;
+                                        const p = mapToItem(ghost.parent, m.x, m.y);
+                                        ghost.page = thumb.index;
+                                        ghost.docId = win.doc.docId;
+                                        ghost.x = p.x - ghost.width / 2;
+                                        ghost.y = p.y - ghost.height / 2;
+                                        ghost.Drag.active = true;
+                                    }
+                                    drag.target: ghost.Drag.active ? ghost : null
+                                    onReleased: {
+                                        if (ghost.Drag.active) {
+                                            ghost.Drag.drop();
+                                            ghost.Drag.active = false;
+                                        }
+                                    }
+                                    onClicked: m => {
+                                        if (m.button === Qt.RightButton) {
+                                            if (!thumb.picked)
+                                                win.pickedPages = [];
+                                            win.view.goTo(thumb.index, 0);
+                                            const p = mapToItem(null, m.x, m.y);
+                                            menu.open(p.x, p.y, win.pageMenu(thumb.index));
+                                            return;
+                                        }
+                                        win.pickPage(thumb.index, m.modifiers);
+                                        win.view.goTo(thumb.index, 0);
+                                    }
+                                }
+                                // A page dropped here goes before this one (after it on the lower half); files are inserted
+                                DropArea {
+                                    anchors.fill: parent
+                                    keys: ["text/uri-list"]
+                                    onEntered: dropMark.visible = win.doc.editable
+                                    onExited: dropMark.visible = false
+                                    onPositionChanged: d => dropMark.after = d.y > height / 2
+                                    onDropped: d => {
+                                        dropMark.visible = false;
+                                        win.dropPages(win.doc, d, thumb.index + (d.y > height / 2 ? 1 : 0));
+                                    }
+                                }
+                                Rectangle {
+                                    id: dropMark
+                                    visible: false
+                                    property bool after: false
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: after ? parent.height - 2 : 0
+                                    width: pv.width + 16
+                                    height: 2
+                                    radius: 1
+                                    color: FiliTheme.accentColor
+                                }
                                 }
                             }
-                            onClicked: m => {
-                                if (m.button === Qt.RightButton) {
-                                    if (!thumb.picked)
-                                        win.pickedPages = [];
-                                    win.view.goTo(thumb.index, 0);
-                                    const p = mapToItem(null, m.x, m.y);
-                                    menu.open(p.x, p.y, win.pageMenu(thumb.index));
-                                    return;
-                                }
-                                win.pickPage(thumb.index, m.modifiers);
-                                win.view.goTo(thumb.index, 0);
-                            }
-                        }
-                        // A page dropped here goes before this one (after it on the lower half); files are inserted
-                        DropArea {
-                            anchors.fill: parent
-                            keys: ["text/uri-list"]
-                            onEntered: dropMark.visible = win.doc.editable
-                            onExited: dropMark.visible = false
-                            onPositionChanged: d => dropMark.after = d.y > height / 2
-                            onDropped: d => {
-                                dropMark.visible = false;
-                                win.dropPages(win.doc, d, thumb.index + (d.y > height / 2 ? 1 : 0));
-                            }
-                        }
-                        Rectangle {
-                            id: dropMark
-                            visible: false
-                            property bool after: false
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: after ? parent.height - 2 : 0
-                            width: pv.width + 16
-                            height: 2
-                            radius: 1
-                            color: FiliTheme.accentColor
                         }
                         Accessible.role: Accessible.ListItem
                         Accessible.name: Fili.tr("Page %1").replace("%1", index + 1)

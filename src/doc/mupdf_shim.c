@@ -152,6 +152,36 @@ int ep_page_bounds(fz_context *ctx, fz_document *doc, int number, float *out)
 	return 0;
 }
 
+/* Width and height of pages 0..n-1 into out[2i], out[2i+1], as fz_bound_page gives them (crop box, rotation, user unit). A PDF
+ * reads them from its page tree without loading the pages (their annotations, resources): opening a book of thousands of
+ * pages costs milliseconds. Other documents load each page. A page that fails gets 0 x 0 (the caller puts a default). */
+int ep_page_sizes(fz_context *ctx, fz_document *doc, int n, float *out)
+{
+	pdf_document *pdf = pdf_document_from_fz_document(ctx, doc);
+	for (int i = 0; i < n; i++) {
+		fz_page *page = NULL;
+		fz_var(page);
+		out[2 * i] = out[2 * i + 1] = 0;
+		fz_try(ctx) {
+			fz_rect r;
+			if (pdf) {
+				fz_matrix ctm;
+				pdf_obj *obj = pdf_lookup_page_obj(ctx, pdf, i);
+				pdf_page_obj_transform_box(ctx, obj, &r, &ctm, FZ_CROP_BOX);
+				r = fz_transform_rect(r, ctm);
+			} else {
+				page = fz_load_page(ctx, doc, i);
+				r = fz_bound_page(ctx, page);
+			}
+			out[2 * i] = r.x1 - r.x0;
+			out[2 * i + 1] = r.y1 - r.y0;
+		}
+		fz_always(ctx) fz_drop_page(ctx, page);
+		fz_catch(ctx) fz_ignore_error(ctx);
+	}
+	return 0;
+}
+
 /* Value of a metadata key (format, encryption, info:Title, info:Author...), malloc'd, NULL when absent */
 char *ep_metadata(fz_context *ctx, fz_document *doc, const char *key)
 {

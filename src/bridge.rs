@@ -416,6 +416,11 @@ pub mod qobject {
             thumbnail: bool,
         );
 
+        // The item left the view (a thumbnail scrolled away): its queued render is skipped and its frames let go (the cache
+        // keeps them while it has room); the next `show` asks again
+        #[qinvokable]
+        fn forget(self: Pin<&mut PageView>);
+
         #[cxx_override]
         unsafe fn paint(self: Pin<&mut PageView>, painter: *mut QPainter);
     }
@@ -1041,13 +1046,9 @@ impl qobject::EpDocument {
     fn read_pages(mut self: Pin<&mut Self>) -> Result<(), String> {
         let id = self.doc_id as u32;
         let (count, sizes, outline) = engine::call(move |mu| -> Result<_, String> {
-            let n = mu.count(id)?;
-            let mut sizes = Vec::with_capacity(n.max(0) as usize);
-            for i in 0..n {
-                let b = mu.bounds(id, i).unwrap_or([0.0, 0.0, 612.0, 792.0]);
-                sizes.push([(b[2] - b[0]).max(1.0), (b[3] - b[1]).max(1.0)]);
-            }
-            Ok((n, sizes, mu.outline(id).unwrap_or_default()))
+            // A PDF from its page tree, without loading each page (fast on books of thousands of pages)
+            let sizes = mu.page_sizes(id)?;
+            Ok((sizes.len() as i32, sizes, mu.outline(id).unwrap_or_default()))
         })?;
         let outline: Vec<_> = outline
             .iter()
@@ -2019,6 +2020,15 @@ impl qobject::PageView {
         self.as_mut().rust_mut().want = want;
         self.as_mut().rust_mut().sized = sized;
         self.as_mut().schedule();
+    }
+
+    pub fn forget(mut self: Pin<&mut Self>) {
+        self.token.fetch_add(1, Ordering::Relaxed);
+        let mut me = self.as_mut().rust_mut();
+        me.want = Want::default();
+        me.sized = (0.0, 0.0);
+        me.base = None;
+        me.tile = None;
     }
 
     fn schedule(mut self: Pin<&mut Self>) {
