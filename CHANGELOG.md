@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1
+
+- Package: no dependency on `cups-client`, which Void does not have; printing uses `lp` of the optional `cups` package (without
+  it Épreuve says that printing needs CUPS).
+- Package: libjpeg is the only library of the system MuPDF needs at run time (OpenJPEG and jbig2dec are in its static library):
+  the declared dependencies on them, one of them impossible to meet, are gone.
+
 ## 1.0.0
 
 The first version of Épreuve, the document and image viewer of Filigrane.
