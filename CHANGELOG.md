@@ -11,6 +11,8 @@
   elsewhere), and one that leaves the view drops its queued render. A PDF of 1,520 pages used a core for over 15 s on opening
   (every thumbnail rendered, as all were "visible" before the column laid them out) and 520 MB; now under 1 s and 170 MB.
   Page sizes of a PDF are read from its page tree without loading the pages.
+- A text selection dragged to the top or bottom edge keeps growing while the view scrolls, the mouse held still (it only
+  grew when the mouse moved). `ctl mark {\"tool\": \"select-edge\", ...}` drives it in tests.
 - Dialogs are drawn inside the window's frame, so `ctl grab` shows them (tests).
 
 ## 1.0.1

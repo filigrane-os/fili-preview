@@ -475,8 +475,9 @@ Item {
                                 const hit = view.pageAtContent(p.x, p.y);
                                 if (hit)
                                     view.doc.select(view.anchor.page, view.anchor.x, view.anchor.y, hit.page, hit.x, hit.y, 0);
-                                // Near the edges, the view scrolls along
+                                // Near the edges, the view scrolls along (and the selection with it, the pointer held still)
                                 const q = mapToItem(flick, m.x, m.y);
+                                autoScroll.at = q;
                                 autoScroll.dy = q.y < 30 ? -20 : q.y > flick.height - 30 ? 20 : 0;
                             }
                             onReleased: {
@@ -507,13 +508,29 @@ Item {
             }
         }
     }
+    // The pointer held at the bottom (dy > 0) or top edge of the view while selecting, without a mouse (ctl mark, tests)
+    function holdAtEdge(dy) {
+        autoScroll.at = Qt.point(flick.width / 2, dy > 0 ? flick.height - 5 : 5);
+        autoScroll.dy = dy;
+    }
+    // Scrolls while a selection is dragged at the edge of the view, then extends the selection to the text now under the
+    // pointer (`at`, in the view's coordinates): the mouse need not move for the selection to follow
     Timer {
         id: autoScroll
         property real dy: 0
+        property point at
         interval: 30
         repeat: true
         running: dy !== 0
-        onTriggered: view.scrollBy(0, dy)
+        onTriggered: {
+            view.scrollBy(0, dy);
+            if (!view.anchor || !view.doc)
+                return;
+            const p = flick.mapToItem(flick.contentItem, at.x, Math.max(0, Math.min(flick.height - 1, at.y)));
+            const hit = view.pageAtContent(p.x, p.y);
+            if (hit)
+                view.doc.select(view.anchor.page, view.anchor.x, view.anchor.y, hit.page, hit.x, hit.y, 0);
+        }
     }
     // The page under a point of the content, with the point in its points
     function pageAtContent(cx, cy) {

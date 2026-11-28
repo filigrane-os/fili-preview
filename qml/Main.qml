@@ -463,6 +463,13 @@ ApplicationWindow {
         if (m.font) view.image ? imageFont = m.font : pdfFont = m.font;
         if (m.size) view.image ? imageTextSize = m.size : pdfTextSize = m.size;
         if (m.align !== undefined) textAlign = m.align;
+        // A selection dragged from a point and held at the bottom (dy > 0) or top edge of the view; dy 0 lets go (tests)
+        if (m.tool === "select-edge") {
+            if (m.dy)
+                view.view.anchor = { page: m.page || 0, x: pts[0].x, y: pts[0].y };
+            view.view.holdAtEdge(m.dy || 0);
+            return { ok: true, selected: doc.selectedText.length };
+        }
         // The Text tool as a user drives it: a click opens the text in place, then typing, then laying it down
         if (m.tool === "text" && m.text === undefined) {
             markupOn = true;
