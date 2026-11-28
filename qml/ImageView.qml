@@ -16,7 +16,7 @@ Item {
     readonly property int pageCount: 1
     readonly property real dpr: Window.window && Window.window.screen ? Window.window.screen.devicePixelRatio : 1
     // Size of the picture in pixels (after its EXIF orientation): known from its header, else from the first decode
-    readonly property var header: doc ? JSON.parse(Fili.imageSize(doc.path)) : [0, 0]
+    readonly property var header: doc ? JSON.parse(Fili.imageSize(doc.display)) : [0, 0]
     readonly property real nativeW: header[0] > 0 ? header[0] : still.implicitWidth / Math.max(1, still.decodeScale)
     readonly property real nativeH: header[1] > 0 ? header[1] : still.implicitHeight / Math.max(1, still.decodeScale)
     readonly property bool animated: doc !== null && /\.(gif|webp|apng)$/i.test(doc.path)
@@ -26,6 +26,10 @@ Item {
     property Component overlay: null
     // The item that holds the picture at its shown size (the window grabs it to export the markup)
     readonly property Item canvas: picture
+    // The window is grabbing the picture with its markup: the checkerboard of transparency stays out of it
+    property bool grabbing: false
+    // The picture is ready again after a change of zoom (the window waits for it before grabbing the markup)
+    readonly property bool settled: ready && (animated || still.sourceSize.width === 0 || Math.abs(still.implicitWidth - (still.sourceSize.width > 0 ? still.sourceSize.width : view.nativeW)) < 2)
     signal contextRequested(real x, real y)
 
     function fitZoom() {
@@ -123,7 +127,7 @@ Item {
             // Transparency shows on a checkerboard
             Canvas {
                 anchors.fill: parent
-                visible: view.ready
+                visible: view.ready && !view.grabbing
                 onPaint: {
                     const c = getContext("2d");
                     for (let y = 0; y < height; y += 10)
@@ -144,7 +148,7 @@ Item {
                 cache: false
                 smooth: view.zoom < 2
                 mipmap: view.zoom < 0.5
-                source: view.doc && !view.animated ? Fili.url(view.doc.path) + "#" + view.doc.revision : ""
+                source: view.doc && !view.animated ? Fili.url(view.doc.display) + "#" + view.doc.revision : ""
                 // Decoded at the size shown, by steps of 512 pixels, never above the picture's own size
                 readonly property real wanted: Math.ceil(view.nativeW * view.zoom * view.dpr / 512) * 512
                 readonly property real decodeScale: view.header[0] > 0 && wanted < view.header[0] ? view.header[0] / wanted : 1
@@ -157,7 +161,7 @@ Item {
                 visible: view.animated
                 cache: false
                 smooth: view.zoom < 2
-                source: view.doc && view.animated ? Fili.url(view.doc.path) + "#" + view.doc.revision : ""
+                source: view.doc && view.animated ? Fili.url(view.doc.display) + "#" + view.doc.revision : ""
                 playing: view.visible
             }
             Loader {

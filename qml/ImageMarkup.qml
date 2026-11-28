@@ -1,0 +1,138 @@
+// The markup of a picture: arrows, shapes, pen strokes, text and numbered steps drawn over it (kept as shapes in pixels of
+// the picture until it is saved, copied or exported: then the window grabs the picture with them at its own size), and the
+// tools that change the pixels themselves (blur, pixelate, crop: an area dragged, then src/imageops.rs).
+import QtQuick
+import Fili.Epreuve
+import Fili.UI
+
+Item {
+    id: m
+    required property var host
+    property int page: 0
+    property real zoom: 1
+    readonly property string tool: host.markupTool
+    readonly property var marks: host.view ? host.view.marks : []
+    readonly property bool active: host.markupOn && tool !== "hand"
+    property var pts: []
+    property bool drawing: false
+    onMarksChanged: canvas.requestPaint()
+    onZoomChanged: canvas.requestPaint()
+
+    function drawMark(c, k, z) {
+        const p = k.pts, a = p[0], b = p[p.length - 1];
+        c.lineWidth = k.width * z;
+        c.lineCap = "round";
+        c.lineJoin = "round";
+        c.strokeStyle = k.color;
+        c.fillStyle = k.color;
+        c.beginPath();
+        if (k.kind === "pen") {
+            c.moveTo(a.x * z, a.y * z);
+            for (const q of p)
+                c.lineTo(q.x * z, q.y * z);
+            c.stroke();
+        } else if (k.kind === "rect" || k.kind === "crop" || k.kind === "blur" || k.kind === "pixelate") {
+            if (k.kind !== "rect") {
+                c.lineWidth = 1;
+                c.setLineDash([4, 4]);
+                c.strokeStyle = "#ffffff";
+            }
+            c.rect(Math.min(a.x, b.x) * z, Math.min(a.y, b.y) * z, Math.abs(b.x - a.x) * z, Math.abs(b.y - a.y) * z);
+            c.stroke();
+            c.setLineDash([]);
+        } else if (k.kind === "ellipse") {
+            c.ellipse(Math.min(a.x, b.x) * z, Math.min(a.y, b.y) * z, Math.abs(b.x - a.x) * z, Math.abs(b.y - a.y) * z);
+            c.stroke();
+        } else if (k.kind === "line" || k.kind === "arrow") {
+            c.moveTo(a.x * z, a.y * z);
+            c.lineTo(b.x * z, b.y * z);
+            c.stroke();
+            if (k.kind === "arrow") {
+                // A filled head, sized on the width of the line
+                const ang = Math.atan2(b.y - a.y, b.x - a.x), len = (k.width * 4 + 8) * z;
+                c.beginPath();
+                c.moveTo(b.x * z, b.y * z);
+                c.lineTo(b.x * z - len * Math.cos(ang - 0.45), b.y * z - len * Math.sin(ang - 0.45));
+                c.lineTo(b.x * z - len * Math.cos(ang + 0.45), b.y * z - len * Math.sin(ang + 0.45));
+                c.closePath();
+                c.fill();
+            }
+        } else if (k.kind === "text") {
+            c.font = "600 " + Math.round(k.size * z) + "px Jost";
+            c.textBaseline = "top";
+            // A thin outline in the opposite colour keeps the text readable on any background
+            c.lineWidth = Math.max(1, k.size * z / 10);
+            c.strokeStyle = k.color === "#ffffff" ? "#1c222b" : "#ffffff";
+            c.strokeText(k.text, a.x * z, a.y * z);
+            c.fillText(k.text, a.x * z, a.y * z);
+        } else if (k.kind === "steps") {
+            const r = (k.width * 2 + 10) * z;
+            c.arc(a.x * z, a.y * z, r, 0, 2 * Math.PI);
+            c.fill();
+            c.fillStyle = k.color === "#ffffff" ? "#1c222b" : "#ffffff";
+            c.font = "600 " + Math.round(r * 1.1) + "px Jost";
+            c.textAlign = "center";
+            c.textBaseline = "middle";
+            c.fillText(String(k.n), a.x * z, a.y * z + 1);
+            c.textAlign = "start";
+        }
+    }
+
+    Canvas {
+        id: canvas
+        anchors.fill: parent
+        onPaint: {
+            const c = getContext("2d");
+            c.reset();
+            for (const k of m.marks)
+                m.drawMark(c, k, m.zoom);
+            if (m.drawing && m.pts.length > 1)
+                m.drawMark(c, { kind: m.tool, pts: m.pts, color: m.host.markupColor, width: m.host.markupWidth }, m.zoom);
+        }
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+    }
+    MouseArea {
+        anchors.fill: parent
+        enabled: m.active
+        cursorShape: Qt.CrossCursor
+        onPressed: e => {
+            const p = Qt.point(e.x / m.zoom, e.y / m.zoom);
+            if (m.tool === "text") {
+                m.host.placeAt("text", 0, p.x, p.y);
+                return;
+            }
+            if (m.tool === "steps") {
+                const n = m.marks.filter(k => k.kind === "steps").length + 1;
+                m.host.addImageMark({ kind: "steps", pts: [p], color: m.host.markupColor, width: m.host.markupWidth, n: n });
+                return;
+            }
+            m.pts = [p];
+            m.drawing = true;
+        }
+        onPositionChanged: e => {
+            if (!m.drawing)
+                return;
+            const p = Qt.point(e.x / m.zoom, e.y / m.zoom);
+            m.pts = m.tool === "pen" ? m.pts.concat([p]) : [m.pts[0], p];
+            canvas.requestPaint();
+        }
+        onReleased: {
+            if (!m.drawing)
+                return;
+            m.drawing = false;
+            const p = m.pts;
+            m.pts = [];
+            canvas.requestPaint();
+            if (p.length < 2)
+                return;
+            const a = p[0], b = p[p.length - 1];
+            if (m.tool !== "pen" && Math.abs(b.x - a.x) + Math.abs(b.y - a.y) < 3)
+                return;
+            if (m.tool === "blur" || m.tool === "pixelate" || m.tool === "crop")
+                m.host.imageRegion(m.tool, [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y)]);
+            else
+                m.host.addImageMark({ kind: m.tool, pts: m.tool === "pen" ? p.map(q => ({ x: q.x, y: q.y })) : [{ x: a.x, y: a.y }, { x: b.x, y: b.y }], color: m.host.markupColor, width: m.host.markupWidth });
+        }
+    }
+}

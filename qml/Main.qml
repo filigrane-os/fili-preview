@@ -21,7 +21,7 @@ ApplicationWindow {
     minimumHeight: 420
     visible: true
     color: FiliTheme.background
-    title: doc ? doc.title + (doc.dirty ? " •" : "") : "Épreuve"
+    title: doc ? doc.title + (dirty ? " •" : "") : "Épreuve"
 
     // ---- Tabs -----------------------------------------------------------------------------------------------------
     // Each tab: { doc: EpDocument, view: TabView }; the views live in `stage`, only the current one is visible
@@ -33,14 +33,27 @@ ApplicationWindow {
     readonly property bool paged: view !== null && view.paged
     readonly property bool hasPages: paged && doc.pageCount > 0 && !doc.locked
     property int tabsRev: 0
-    readonly property var tabModel: { tabsRev; return tabs.map(t => ({ label: (t.doc.dirty ? "• " : "") + t.doc.title })); }
+    readonly property var tabModel: { tabsRev; return tabs.map(t => ({ label: (isDirty(t) ? "• " : "") + t.doc.title })); }
+    // Edits not saved: of the document, or the markup of a picture
+    function isDirty(t) { return t.doc.dirty || t.view.marks.length > 0; }
+    readonly property bool dirty: tab !== null && (doc.dirty || view.marks.length > 0)
     Component { id: docComp; EpDocument {} }
+    Component { id: pageMarkupComp; PageMarkup { host: win } }
+    Component { id: imageMarkupComp; ImageMarkup { host: win } }
     Component {
         id: tabComp
         TabView {
             anchors.fill: parent
             layout: win.layout
             startZoom: win.startZoom
+            tool: win.markupOn ? win.markupTool : "select"
+            overlay: pageMarkupComp
+            imageOverlay: imageMarkupComp
+            onTextMarked: win.markSelection()
+            onFieldChoice: (page, field, x, y) => {
+                win.choiceField = { page: page, index: field.index };
+                menu.open(x, y, field.options.map(o => ({ id: "choice:" + o, label: o, checked: o === field.value })));
+            }
             onLinkActivated: uri => Fili.openUrl(uri)
             onContextRequested: (x, y) => menu.open(x, y, win.contextMenu())
         }
@@ -65,7 +78,7 @@ ApplicationWindow {
         d.open(path);
         const v = tabComp.createObject(stage, { doc: d, visible: false });
         v.pendingPage = d.kind === "paged" ? Fili.lastPage(path) : -1;
-        const t = { doc: d, view: v, reloadPending: false };
+        const t = { doc: d, view: v, reloadPending: false, clipboard: false };
         d.fileChanged.connect(() => win.changedOnDisk(t));
         d.changed.connect(() => win.tabsRev++);
         tabs = tabs.concat([t]);
@@ -89,7 +102,7 @@ ApplicationWindow {
         if (i < 0 || i >= tabs.length)
             return;
         const t = tabs[i];
-        if (t.doc.dirty && !force) {
+        if (isDirty(t) && !force) {
             select(i);
             unsavedDialog.ask(i);
             return;
@@ -116,7 +129,7 @@ ApplicationWindow {
     }
     // The tab becomes a window of its own (a new Épreuve process on the same file)
     function detachTab(i) {
-        if (i < 0 || i >= tabs.length || tabs[i].doc.dirty)
+        if (i < 0 || i >= tabs.length || isDirty(tabs[i]))
             return;
         Fili.spawnWindow(tabs[i].doc.path);
         closeTab(i, false);
@@ -127,7 +140,7 @@ ApplicationWindow {
         Fili.publishContext("");
     }
     function quit() {
-        const dirty = tabs.findIndex(t => t.doc.dirty);
+        const dirty = tabs.findIndex(t => isDirty(t));
         if (dirty >= 0) {
             select(dirty);
             unsavedDialog.ask(-2);
@@ -137,7 +150,7 @@ ApplicationWindow {
         Qt.quit();
     }
     onClosing: close => {
-        if (tabs.some(t => t.doc.dirty)) {
+        if (tabs.some(t => isDirty(t))) {
             close.accepted = false;
             quit();
         } else
@@ -330,15 +343,22 @@ ApplicationWindow {
         "previous-tab": { on: () => win.tabs.length > 1, run: () => win.select((win.current - 1 + win.tabs.length) % win.tabs.length) },
         "detach-tab": { on: () => win.tab !== null && win.tabs.length > 1 && !win.doc.dirty, run: () => win.detachTab(win.current) },
         "reload": { on: () => win.doc !== null && !win.doc.dirty, run: () => { if (win.doc.reload()) win.notify(Fili.tr("Reloaded")); } },
-        "undo": { on: () => win.doc !== null && win.doc.canUndo, run: () => win.doc.undo() },
-        "redo": { on: () => win.doc !== null && win.doc.canRedo, run: () => win.doc.redo() },
-        "save": { on: () => win.doc !== null && win.doc.dirty, run: () => win.saveCurrent() },
-        "save-as": { on: () => win.doc !== null && win.doc.editable, run: () => win.exportAs("save-as") },
+        "undo": { on: () => win.doc !== null && (win.doc.canUndo || (win.view.marks.length > 0)), run: () => win.undo() },
+        "redo": { on: () => win.doc !== null && (win.doc.canRedo || win.redoMarks.length > 0), run: () => win.redo() },
+        "save": { on: () => win.dirty || (win.tab !== null && win.tab.clipboard), run: () => win.saveCurrent() },
+        "save-as": { on: () => win.doc !== null && win.doc.pdf, run: () => win.exportAs("save-as") },
         "revert": { on: () => win.doc !== null && (win.doc.dirty || win.doc.reversible), run: () => win.revert() },
         "rotate-left": { on: () => win.doc !== null && win.doc.editable, run: () => win.rotate(-90) },
         "rotate-right": { on: () => win.doc !== null && win.doc.editable, run: () => win.rotate(90) },
-        "delete-pages": { on: () => win.doc !== null && win.doc.editable && win.doc.pageCount > win.targetPages().length, run: () => win.deletePages() },
-        "insert-pages": { on: () => win.doc !== null && win.doc.editable, run: () => insertDialog.open() },
+        "flip-horizontal": { on: () => win.view !== null && win.view.image, run: () => win.imageGeometry({ op: "flip-h" }) },
+        "flip-vertical": { on: () => win.view !== null && win.view.image, run: () => win.imageGeometry({ op: "flip-v" }) },
+        "resize": { on: () => win.view !== null && win.view.image, run: () => resizeDialog.ask() },
+        "markup": { on: () => win.doc !== null && win.doc.editable, run: () => win.toggleMarkup() },
+        "apply-redactions": { on: () => win.doc !== null && win.doc.pdf, run: () => win.applyRedactions() },
+        "signature": { on: () => true, run: () => signatureDialog.ask(null) },
+        "export-image": { on: () => win.view !== null && win.view.image, run: () => win.exportAs("image") },
+        "delete-pages": { on: () => win.doc !== null && win.doc.pdf && win.doc.pageCount > win.targetPages().length, run: () => win.deletePages() },
+        "insert-pages": { on: () => win.doc !== null && win.doc.pdf, run: () => insertDialog.open() },
         "extract-pages": { on: () => win.hasPages, run: () => win.exportAs("extract") },
         "unlock": { on: () => win.doc !== null && win.doc.locked, run: () => passwordDialog.ask() },
         "toggle-header": { on: () => true, run: () => win.showHeader = !win.showHeader },
@@ -366,7 +386,7 @@ ApplicationWindow {
             page_count: doc ? doc.pageCount : 0, zoom: view ? Math.round(view.zoom * 100) : 0, fit: view ? view.fit : "",
             layout: layout, selection: doc ? doc.selectedText : "", search: doc ? doc.query : "", hits: hitCount,
             locked: doc ? doc.locked : false, dirty: doc ? doc.dirty : false, error: doc ? doc.error : "",
-            sidebar: sidebarShown, inspector: inspectorOpen, slideshow: slideshow
+            sidebar: sidebarShown, inspector: inspectorOpen, slideshow: slideshow, markup: markupShown, markup_tool: markupTool
         };
     }
     Connections {
@@ -400,6 +420,9 @@ ApplicationWindow {
                 const from = isNaN(p[0]) ? (win.view ? win.view.currentPage + 1 : 1) : p[0];
                 const to = isNaN(p[1]) ? from : p[1];
                 answer = win.doc ? { ok: true, text: win.doc.pageText(from - 1, to - 1) } : { ok: false, error: "no document" };
+            } else if (verb === "mark") {
+                // What a tool of the Markup bar does with the mouse, from a script (tests): {tool, page, pts: [[x, y], ...], text}
+                answer = win.markCommand(arg);
             } else if (verb === "grab") {
                 // A picture of the window (tests, and checking a change without a screen): answered once it is written
                 frame.grabToImage(r => Fili.reply(id, JSON.stringify(r.saveToFile(arg) ? { ok: true, path: arg } : { ok: false, error: "cannot write " + arg })));
@@ -410,6 +433,30 @@ ApplicationWindow {
             if (verb === "open" && answer.ok)
                 win.requestActivate();
         }
+    }
+    function markCommand(arg) {
+        let m;
+        try { m = JSON.parse(arg); } catch (e) { return { ok: false, error: "mark JSON" }; }
+        if (!doc || !doc.editable)
+            return { ok: false, error: "nothing to mark up" };
+        const pts = (m.pts || []).map(q => ({ x: q[0], y: q[1] }));
+        if (m.color) markupColor = m.color;
+        if (view.image) {
+            if (["blur", "pixelate", "crop"].includes(m.tool))
+                imageRegion(m.tool, [pts[0].x, pts[0].y, pts[1].x - pts[0].x, pts[1].y - pts[0].y]);
+            else if (m.tool === "steps")
+                addImageMark({ kind: "steps", pts: pts, color: markupColor, width: markupWidth, n: view.marks.filter(k => k.kind === "steps").length + 1 });
+            else
+                addImageMark({ kind: m.tool, pts: pts, text: m.text || "", color: markupColor, width: markupWidth, size: 14 + markupWidth * 3 });
+        } else if (["highlight", "underline", "strike"].includes(m.tool)) {
+            doc.select(m.page, pts[0].x, pts[0].y, m.page, pts[1].x, pts[1].y, 0);
+            markupTool = m.tool;
+            markSelection();
+        } else if (m.tool === "text" || m.tool === "note")
+            doc.annotate(m.page, annotKinds[m.tool], JSON.stringify(m.tool === "note" ? [pts[0].x, pts[0].y] : [pts[0].x, pts[0].y, pts[1].x, pts[1].y]), markupColor, 0, m.text || "", 12);
+        else
+            finishMark(m.page, m.tool, pts);
+        return { ok: true, marks: view.marks.length, dirty: dirty };
     }
     function zoomCommand(arg) {
         if (!view)
@@ -455,8 +502,11 @@ ApplicationWindow {
         if (doc.selectedText !== "") {
             Fili.copyText(doc.selectedText);
             notify(Fili.tr("Copied"));
-        } else if (view.image && Fili.copyImage(doc.path))
-            notify(Fili.tr("Picture copied"));
+        } else if (view.image)
+            composeImage(png => {
+                if (Fili.copyImage(png !== "" ? png : doc.display))
+                    notify(Fili.tr("Picture copied"));
+            });
     }
     function selectAll() {
         if (view.textual)
@@ -464,12 +514,19 @@ ApplicationWindow {
         else if (paged)
             doc.selectPage(view.currentPage);
     }
+    // The picture on the clipboard (a screenshot): opened with the Markup bar, Ctrl+C copies it back marked up, Ctrl+S saves it
+    // in the screenshot folder
     function pasteNew() {
         const p = Fili.pasteImage();
-        if (p === "")
+        if (p === "") {
             notify(Fili.tr("The clipboard holds no picture"), true);
-        else
-            openFile(p, false);
+            return;
+        }
+        if (openFile(p, false)) {
+            tab.clipboard = true;
+            markupOn = true;
+            markupTool = "arrow";
+        }
     }
     // Pictures of the folder: Left / Right go to the previous / next one, in the same tab
     function stepFile(dir) {
@@ -508,11 +565,11 @@ ApplicationWindow {
         exportKind = kind;
         const base = doc.path.replace(/\.[^./]*$/, "");
         const pdf = kind === "pdf" || kind === "extract" || kind === "save-as";
-        const ext = pdf ? "pdf" : doc.path.split(".").pop();
+        const ext = pdf ? "pdf" : kind === "image" ? "png" : doc.path.split(".").pop();
         const pages = targetPages();
-        exportDialog.title = ({ pdf: Fili.tr("Export as PDF"), clean: Fili.tr("Export without Metadata"), extract: Fili.tr("Extract Pages"), "save-as": Fili.tr("Save As") })[kind];
-        exportDialog.nameFilters = pdf ? ["PDF (*.pdf)"] : [ext.toUpperCase() + " (*." + ext + ")"];
-        const suffix = kind === "clean" ? " " + Fili.tr("(clean)") : kind === "extract" ? " " + Fili.tr("(pages %1)").replace("%1", pages.map(p => p + 1).join(", ")) : kind === "save-as" ? " " + Fili.tr("(copy)") : "";
+        exportDialog.title = ({ pdf: Fili.tr("Export as PDF"), clean: Fili.tr("Export without Metadata"), extract: Fili.tr("Extract Pages"), "save-as": Fili.tr("Save As"), image: Fili.tr("Export Picture") })[kind];
+        exportDialog.nameFilters = pdf ? ["PDF (*.pdf)"] : kind === "image" ? ["PNG (*.png)", "JPEG (*.jpg *.jpeg)", "WebP (*.webp)", "TIFF (*.tif *.tiff)", "PDF (*.pdf)"] : [ext.toUpperCase() + " (*." + ext + ")"];
+        const suffix = kind === "clean" ? " " + Fili.tr("(clean)") : kind === "image" ? " " + Fili.tr("(marked up)") : kind === "extract" ? " " + Fili.tr("(pages %1)").replace("%1", pages.map(p => p + 1).join(", ")) : kind === "save-as" ? " " + Fili.tr("(copy)") : "";
         exportDialog.selectedFile = Fili.url(base + suffix + "." + ext);
         exportDialog.open();
     }
@@ -557,7 +614,9 @@ ApplicationWindow {
             pickedPages = [];
     }
     function rotate(delta) {
-        if (doc.rotatePages(JSON.stringify(targetPages()), delta))
+        if (view.image)
+            imageGeometry({ op: "rotate", deg: delta });
+        else if (doc.rotatePages(JSON.stringify(targetPages()), delta))
             notify(delta < 0 ? Fili.tr("Turned left") : Fili.tr("Turned right"));
     }
     function deletePages() {
@@ -568,9 +627,27 @@ ApplicationWindow {
             Qt.callLater(() => win.view.goTo(Math.min(at, win.doc.pageCount - 1), 0));
         }
     }
-    function saveCurrent() {
+    function saveCurrent(then) {
+        if (view.image) {
+            // A screenshot from the clipboard goes to the screenshot folder; a picture of a folder is saved over itself
+            const dest = tab.clipboard ? Fili.screenshotPath() : "";
+            composeImage(png => {
+                const err = doc.saveImage(png, dest);
+                if (err === "") {
+                    view.marks = [];
+                    redoMarks = [];
+                    tabsRev++;
+                }
+                notify(err !== "" ? err : dest !== "" ? Fili.tr("Saved in %1").replace("%1", dest.replace(/^\/home\/[^/]+/, "~")) : Fili.tr("Saved (fili-tx undo gives the original back)"), err !== "");
+                if (err === "" && then)
+                    then();
+            });
+            return false;
+        }
         const err = doc.save();
         notify(err === "" ? Fili.tr("Saved (fili-tx undo gives the original back)") : err, err !== "");
+        if (err === "" && then)
+            then();
         return err === "";
     }
     function revert() {
@@ -608,6 +685,168 @@ ApplicationWindow {
         return false;
     }
 
+    // ---- Markup -----------------------------------------------------------------------------------------------------
+    property bool markupOn: false
+    readonly property bool markupShown: markupOn && doc !== null && doc.editable && !slideshow
+    property string markupTool: "highlight"
+    property string markupColor: /^#[0-9a-fA-F]{6}$/.test(Fili.setting("markup", "color")) ? Fili.setting("markup", "color").toLowerCase() : "#e5484d"
+    property int markupWidth: 4
+    // Markup of a picture undone (Redo puts it back)
+    property var redoMarks: []
+    // The list field of a form whose choices are shown
+    property var choiceField: null
+    onCurrentChanged: redoMarks = []
+    function toggleMarkup() {
+        markupOn = !markupOn;
+        if (markupOn)
+            markupTool = view.image ? "arrow" : "highlight";
+    }
+    // Kinds of annotation of src/bridge.rs (annotate)
+    readonly property var annotKinds: ({ highlight: 0, underline: 1, strike: 2, pen: 3, rect: 4, ellipse: 5, line: 6, text: 7, note: 8, redact: 9, arrow: 10 })
+    function markSelection() {
+        const k = annotKinds[markupTool];
+        if (k === undefined || doc.annotateSelection(k, markupColor) === 0)
+            return;
+        doc.clearSelection();
+    }
+    // A shape or a stroke drawn on a page of a PDF becomes its annotation
+    function finishMark(page, tool, pts) {
+        const flat = [];
+        for (const q of pts)
+            flat.push(q.x, q.y);
+        doc.annotate(page, annotKinds[tool], JSON.stringify(flat), markupColor, markupWidth, "", 0);
+    }
+    // Text, note and signature: placed where the click was
+    function placeAt(tool, page, x, y) {
+        if (tool === "text")
+            textDialog.ask(Fili.tr("Text"), "", text => {
+                if (view.image)
+                    addImageMark({ kind: "text", pts: [{ x: x, y: y }], text: text, color: markupColor, width: markupWidth, size: 14 + markupWidth * 3 });
+                else {
+                    const size = 10 + markupWidth;
+                    const lines = text.split("\n");
+                    const w = Math.max(40, Math.max(...lines.map(l => l.length)) * size * 0.6 + 8), h = lines.length * size * 1.3 + 6;
+                    doc.annotate(page, 7, JSON.stringify([x, y, x + w, y + h]), markupColor, 0, text, size);
+                }
+            });
+        else if (tool === "note")
+            textDialog.ask(Fili.tr("Note"), "", text => doc.annotate(page, 8, JSON.stringify([x, y]), markupColor, 0, text, 0));
+        else if (tool === "signature") {
+            const sig = signature();
+            if (sig === null)
+                signatureDialog.ask(() => placeAt(tool, page, x, y));
+            else
+                placeSignature(page, x, y, sig);
+        }
+    }
+    // The signature: strokes drawn once in the dialog, kept in the state folder, stamped as ink 160 points wide
+    function signature() {
+        const v = Fili.uiState("signature");
+        try { return v === "" ? null : JSON.parse(v); } catch (e) { return null; }
+    }
+    function placeSignature(page, x, y, sig) {
+        const w = 160, h = w * sig.ratio, flat = [];
+        for (const stroke of sig.strokes) {
+            if (flat.length > 0)
+                flat.push(null, null);
+            for (const q of stroke)
+                flat.push(x + q[0] * w, y + q[1] * h);
+        }
+        doc.annotate(page, 3, JSON.stringify(flat), "#1c2a5a", 1.5, "", 0);
+    }
+    function applyRedactions() {
+        const n = doc.applyRedactions();
+        notify(n > 0 ? Fili.tr("Redacted on %1 pages: what was under the boxes is gone once saved").replace("%1", n) : Fili.tr("No redaction box: draw them with the Redact tool"), n === 0);
+    }
+    // ---- Markup of a picture
+    function addImageMark(mark) {
+        view.marks = view.marks.concat([mark]);
+        redoMarks = [];
+        tabsRev++;
+    }
+    function undo() {
+        if (view.marks.length > 0) {
+            redoMarks = redoMarks.concat([view.marks[view.marks.length - 1]]);
+            view.marks = view.marks.slice(0, -1);
+            tabsRev++;
+        } else
+            doc.undo();
+    }
+    function redo() {
+        if (redoMarks.length > 0) {
+            view.marks = view.marks.concat([redoMarks[redoMarks.length - 1]]);
+            redoMarks = redoMarks.slice(0, -1);
+            tabsRev++;
+        } else
+            doc.redo();
+    }
+    // Blur, pixelate, crop: the pixels change; a crop moves the markup with the picture
+    function imageRegion(tool, r) {
+        const err = doc.imageOp(JSON.stringify({ op: tool, r: r.map(v => Math.round(v)) }));
+        if (err !== "") {
+            notify(err, true);
+            return;
+        }
+        if (tool === "crop")
+            moveMarks(q => ({ x: q.x - r[0], y: q.y - r[1] }));
+    }
+    // Turn, flip, resize: the pixels change, and the markup follows them
+    function imageGeometry(op) {
+        const W = view.view.nativeW, H = view.view.nativeH;
+        const err = doc.imageOp(JSON.stringify(op));
+        if (err !== "") {
+            notify(err, true);
+            return;
+        }
+        const d = op.op === "rotate" ? ((op.deg % 360) + 360) % 360 : 0;
+        if (d === 90) moveMarks(q => ({ x: H - q.y, y: q.x }));
+        else if (d === 180) moveMarks(q => ({ x: W - q.x, y: H - q.y }));
+        else if (d === 270) moveMarks(q => ({ x: q.y, y: W - q.x }));
+        else if (op.op === "flip-h") moveMarks(q => ({ x: W - q.x, y: q.y }));
+        else if (op.op === "flip-v") moveMarks(q => ({ x: q.x, y: H - q.y }));
+        else if (op.op === "resize") moveMarks(q => ({ x: q.x * op.w / W, y: q.y * op.h / H }));
+        Qt.callLater(() => win.view.applyStartZoom());
+    }
+    function moveMarks(f) {
+        if (view.marks.length === 0)
+            return;
+        view.marks = view.marks.map(k => Object.assign({}, k, { pts: k.pts.map(f) }));
+    }
+    // The picture with its markup as a PNG at its own size, given to `done` (no markup: "" and the picture is used as it is).
+    // The view goes to 100 % for the time of the grab, so that the markup is drawn sharp, then back.
+    function composeImage(done) {
+        if (!view.image || view.marks.length === 0) {
+            done("");
+            return;
+        }
+        const v = view.view, keep = { zoom: v.zoom, fit: v.fit };
+        v.fit = "";
+        v.setZoom(1, false);
+        v.grabbing = true;
+        composer.task = { view: v, keep: keep, done: done, tries: 0 };
+        composer.start();
+    }
+    Timer {
+        id: composer
+        property var task: null
+        interval: 80
+        repeat: true
+        onTriggered: {
+            const t = task;
+            if (!t.view.settled && ++t.tries < 40)
+                return;
+            stop();
+            const out = Fili.tempFile("png");
+            t.view.canvas.grabToImage(r => {
+                const ok = r.saveToFile(out);
+                t.view.grabbing = false;
+                t.view.fit = t.keep.fit;
+                if (t.keep.fit !== "") t.view.applyFit(); else t.view.setZoom(t.keep.zoom, false);
+                ok ? t.done(out) : win.notify(Fili.tr("The picture could not be composed"), true);
+            }, Qt.size(Math.round(t.view.nativeW), Math.round(t.view.nativeH)));
+        }
+    }
+
     // ---- Shortcuts ----------------------------------------------------------------------------------------------
     Shortcut { sequence: "Ctrl+O"; onActivated: win.runAction("open") }
     Shortcut { sequence: "Ctrl+Shift+V"; onActivated: win.runAction("paste-new") }
@@ -639,6 +878,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+L"; onActivated: win.runAction("rotate-left") }
     Shortcut { sequence: "Ctrl+R"; onActivated: win.runAction("rotate-right") }
     Shortcut { sequence: "Ctrl+Backspace"; enabled: !win.typing; onActivated: win.runAction("delete-pages") }
+    Shortcut { sequence: "Ctrl+Shift+A"; onActivated: win.runAction("markup") }
     Shortcut { sequence: "Ctrl+Shift+L"; onActivated: win.runAction("debug") }
     Shortcut { sequence: "Ctrl+Shift+W"; enabled: win.windowButtons; onActivated: win.runAction("window-actions") }
     Shortcut { sequence: "F1"; onActivated: win.runAction("shortcuts") }
@@ -718,7 +958,7 @@ ApplicationWindow {
                 anchors { left: sidebarButton.right; leftMargin: FiliTheme.space3; right: tools.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
                 Text {
                     width: parent.width
-                    text: win.doc ? win.doc.title + (win.doc.dirty ? " — " + Fili.tr("Edited") : "") : "Épreuve"
+                    text: win.doc ? win.doc.title + (win.dirty ? " — " + Fili.tr("Edited") : "") : "Épreuve"
                     elide: Text.ElideMiddle
                     font.family: FiliTheme.font
                     font.pixelSize: win.hasPages ? FiliTheme.sizeList : FiliTheme.size
@@ -777,6 +1017,16 @@ ApplicationWindow {
                     accented: win.attending
                     ink: win.attending ? win.onAccent : FiliTheme.text
                     onClicked: win.runAction("rotate-left")
+                }
+                FiliIconButton {
+                    name: "pen-tool"
+                    visible: win.doc !== null && win.doc.editable
+                    tip: Fili.tr("Markup")
+                    hint: "Ctrl+Shift+A"
+                    toggled: win.markupOn
+                    accented: win.attending
+                    ink: win.attending ? win.onAccent : FiliTheme.text
+                    onClicked: win.runAction("markup")
                 }
                 FiliIconButton {
                     name: "info"
@@ -848,11 +1098,19 @@ ApplicationWindow {
             }
         }
 
+        MarkupBar {
+            id: markupBar
+            host: win
+            anchors { top: toolbar.bottom; left: parent.left; right: parent.right }
+            visible: win.markupShown
+            height: win.markupShown ? FiliTheme.tabBarHeight : 0
+        }
+
         // ---- Sidebar --------------------------------------------------------------------------------------------------
         FiliSidebar {
             id: side
             visible: win.sidebarShown
-            anchors { top: toolbar.bottom; bottom: debug.top; left: parent.left }
+            anchors { top: markupBar.bottom; bottom: debug.top; left: parent.left }
             width: visible ? FiliTheme.sidebarWidth : 0
             // A paged document: its pages, contents and bookmarks
             FiliSidebarSection {
@@ -1003,7 +1261,35 @@ ApplicationWindow {
                     }
                 }
             }
-            // A picture: the other pictures of its folder
+            FiliSidebarSection {
+            id: annotSection
+            readonly property var list: win.hasPages && win.doc.pdf && win.doc.annotRev >= 0 && !folded ? JSON.parse(win.doc.annotations()) : []
+            visible: win.hasPages && win.doc.pdf
+            folded: true
+            title: Fili.tr("Annotations")
+            Repeater {
+                model: annotSection.list
+                FiliSidebarRow {
+                    required property var modelData
+                    readonly property var names: ({ 0: Fili.tr("Note"), 2: Fili.tr("Text"), 3: Fili.tr("Line"), 4: Fili.tr("Rectangle"), 5: Fili.tr("Ellipse"), 8: Fili.tr("Highlight"), 9: Fili.tr("Underline"), 11: Fili.tr("Strike Out"), 12: Fili.tr("Redaction"), 13: Fili.tr("Stamp"), 15: Fili.tr("Pen") })
+                    label: (names[modelData.type] || Fili.tr("Annotation")) + (modelData.contents !== "" ? " · " + modelData.contents : "")
+                    count: String(modelData.page + 1)
+                    onClicked: win.view.reveal(modelData.page, modelData.r)
+                    onContextRequested: (x, y) => menu.open(x, y, [{ id: "annot-delete:" + modelData.page + ":" + modelData.index, label: Fili.tr("Delete Annotation"), danger: true }])
+                }
+            }
+            Text {
+                visible: annotSection.list.length === 0
+                x: FiliTheme.margin
+                height: FiliTheme.sideRowHeight
+                verticalAlignment: Text.AlignVCenter
+                text: Fili.tr("None yet")
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.sizeSmall
+                color: FiliTheme.muted
+            }
+        }
+        // A picture: the other pictures of its folder
             FiliSidebarSection {
                 visible: win.view !== null && win.view.image
                 title: Fili.tr("This Folder")
@@ -1056,7 +1342,7 @@ ApplicationWindow {
         FiliTabBar {
             id: tabBar
             visible: win.tabs.length > 1 && !win.slideshow
-            anchors { top: toolbar.bottom; left: side.right; right: inspector.left }
+            anchors { top: markupBar.bottom; left: side.right; right: inspector.left }
             height: visible ? FiliTheme.tabBarHeight : 0
             model: win.tabModel
             currentIndex: win.current
@@ -1197,7 +1483,7 @@ ApplicationWindow {
         // ---- Inspector ------------------------------------------------------------------------------------------------
         Rectangle {
             id: inspector
-            anchors { top: toolbar.bottom; bottom: debug.top; right: parent.right }
+            anchors { top: markupBar.bottom; bottom: debug.top; right: parent.right }
             width: win.inspectorOpen && win.doc !== null && !win.slideshow ? 300 : 0
             visible: width > 0
             color: FiliTheme.backgroundDeep
@@ -1490,6 +1776,12 @@ ApplicationWindow {
             onActivated: id => {
                 if (id.startsWith("zoom:"))
                     win.view.setZoomPercent(parseInt(id.substring(5)));
+                else if (id.startsWith("choice:") && win.choiceField)
+                    win.doc.setField(win.choiceField.page, win.choiceField.index, id.substring(7), false);
+                else if (id.startsWith("annot-delete:")) {
+                    const a = id.split(":");
+                    win.doc.deleteAnnotation(parseInt(a[1]), parseInt(a[2]));
+                }
                 else if (id.startsWith("bookmark-page:"))
                     win.toggleBookmark(parseInt(id.split(":")[1]));
                 else if (id.startsWith("copy-page-text:")) {
@@ -1554,7 +1846,132 @@ ApplicationWindow {
                 onAccepted: passwordDialog.accept()
             }
         }
-        // Closing a document with edits: save them or not
+        // A text to place (Text, Note of the Markup bar): `then(text)` when confirmed
+    FiliDialog {
+        id: textDialog
+        parent: win.contentItem
+        confirmLabel: Fili.tr("Place")
+        cardWidth: 400
+        confirmEnabled: textField.text.trim() !== ""
+        property var then: null
+        function ask(title, value, cb) {
+            textDialog.title = title;
+            textField.text = value;
+            then = cb;
+            open();
+            textField.forceActiveFocus();
+        }
+        onAccepted: if (then) then(textField.text.trim())
+        FiliTextField {
+            id: textField
+            width: parent ? parent.width : 360
+            placeholder: Fili.tr("Text")
+            onAccepted: textDialog.accept()
+        }
+    }
+    // The signature, drawn once with the mouse or a pen (kept in the state folder of Épreuve, never in a file you share)
+    FiliDialog {
+        id: signatureDialog
+        parent: win.contentItem
+        title: Fili.tr("Signature")
+        confirmLabel: Fili.tr("Keep")
+        cardWidth: 460
+        confirmEnabled: pad.strokes.length > 0
+        property var then: null
+        function ask(cb) {
+            then = cb;
+            pad.strokes = [];
+            pad.requestPaint();
+            open();
+        }
+        onAccepted: {
+            // Normalised to the box of the strokes: x 0..1, y 0..ratio
+            const all = [].concat(...pad.strokes);
+            const x0 = Math.min(...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0]));
+            const y0 = Math.min(...all.map(p => p[1])), y1 = Math.max(...all.map(p => p[1]));
+            const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0);
+            const sig = { ratio: h / w, strokes: pad.strokes.map(s => s.map(p => [(p[0] - x0) / w, (p[1] - y0) / h])) };
+            Fili.setUiState("signature", JSON.stringify(sig));
+            win.notify(Fili.tr("Signature kept: click with the Signature tool to place it"));
+            if (then)
+                then();
+        }
+        Text {
+            width: parent ? parent.width : 420
+            text: Fili.tr("Sign in the box below. It stays on this computer, in the state folder of Épreuve.")
+            wrapMode: Text.Wrap
+            font.family: FiliTheme.font
+            font.pixelSize: FiliTheme.size
+            color: FiliTheme.textSecondary
+        }
+        Canvas {
+            id: pad
+            width: parent ? parent.width : 420
+            height: 160
+            property var strokes: []
+            onPaint: {
+                const c = getContext("2d");
+                c.reset();
+                c.fillStyle = "#ffffff";
+                c.fillRect(0, 0, width, height);
+                c.strokeStyle = "#cdc8bd";
+                c.beginPath();
+                c.moveTo(20, height - 36);
+                c.lineTo(width - 20, height - 36);
+                c.stroke();
+                c.strokeStyle = "#1c2a5a";
+                c.lineWidth = 2.5;
+                c.lineCap = "round";
+                c.lineJoin = "round";
+                for (const s of strokes) {
+                    c.beginPath();
+                    c.moveTo(s[0][0], s[0][1]);
+                    for (const p of s)
+                        c.lineTo(p[0], p[1]);
+                    c.stroke();
+                }
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.CrossCursor
+                onPressed: m => { pad.strokes = pad.strokes.concat([[[m.x, m.y]]]); }
+                onPositionChanged: m => {
+                    const s = pad.strokes.slice();
+                    s[s.length - 1] = s[s.length - 1].concat([[m.x, m.y]]);
+                    pad.strokes = s;
+                    pad.requestPaint();
+                }
+            }
+        }
+        actions: FiliButton { label: Fili.tr("Clear"); onClicked: { pad.strokes = []; pad.requestPaint(); } }
+    }
+    // New size of a picture, its proportions kept
+    FiliDialog {
+        id: resizeDialog
+        parent: win.contentItem
+        title: Fili.tr("Resize")
+        confirmLabel: Fili.tr("Resize")
+        cardWidth: 340
+        property real ratio: 1
+        function ask() {
+            const v = win.view.view;
+            ratio = v.nativeH / Math.max(1, v.nativeW);
+            widthField.text = String(Math.round(v.nativeW));
+            heightField.text = String(Math.round(v.nativeH));
+            open();
+            widthField.forceActiveFocus();
+        }
+        confirmEnabled: parseInt(widthField.text) > 0 && parseInt(heightField.text) > 0
+        onAccepted: win.imageGeometry({ op: "resize", w: parseInt(widthField.text), h: parseInt(heightField.text) })
+        Row {
+            spacing: FiliTheme.space2
+            FiliTextField { id: widthField; width: 120; placeholder: Fili.tr("Width"); onTextEdited: heightField.text = String(Math.round(parseInt(text) * resizeDialog.ratio) || "") }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: "×"; font.family: FiliTheme.font; font.pixelSize: FiliTheme.size; color: FiliTheme.textSecondary }
+            FiliTextField { id: heightField; width: 120; placeholder: Fili.tr("Height"); onTextEdited: widthField.text = String(Math.round(parseInt(text) / resizeDialog.ratio) || "") }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: "px"; font.family: FiliTheme.font; font.pixelSize: FiliTheme.size; color: FiliTheme.textSecondary }
+        }
+    }
+    // Closing a document with edits: save them or not
         FiliDialog {
             id: unsavedDialog
             parent: win.contentItem
@@ -1568,8 +1985,8 @@ ApplicationWindow {
                 open();
             }
             onAccepted: {
-                if (win.saveCurrent())
-                    target === -2 ? win.quit() : win.closeTab(target, false);
+                const t = target;
+                win.saveCurrent(() => t === -2 ? win.quit() : win.closeTab(t, false));
             }
             actions: FiliButton {
                 label: Fili.tr("Don't Save")

@@ -27,8 +27,13 @@ Item {
     readonly property var sizes: doc && doc.sizes !== "" ? JSON.parse(doc.sizes) : []
     readonly property int pageCount: sizes.length
     readonly property int gap: FiliTheme.space4
+    // The tools that work on the text: a drag selects, and on release the selection is marked (highlight...)
+    readonly property bool textTool: ["select", "highlight", "underline", "strike"].includes(tool)
+    signal textMarked()
     signal linkActivated(string uri)
     signal pageClicked(int page)
+    // A list field of a form: the window shows its choices
+    signal fieldChoice(int page, var field, real x, real y)
     signal contextRequested(real x, real y)
 
     // ---- Rows -------------------------------------------------------------------------------------------------
@@ -339,10 +344,76 @@ Item {
                                 color: FiliTheme.alpha(FiliTheme.accentColor, 0.35)
                             }
                         }
-                        // Links: read when the pointer first comes over the page
+                        // Links and form fields: read when the pointer first comes over the page
                         property var links: []
+                        property var fields: []
                         property bool linksRead: false
-                        onPageChanged: { links = []; linksRead = false; }
+                        onPageChanged: { links = []; fields = []; linksRead = false; }
+                        function readLinks() {
+                            if (linksRead || !view.doc)
+                                return;
+                            linksRead = true;
+                            links = JSON.parse(view.doc.linksOn(page));
+                            fields = view.doc.pdf ? JSON.parse(view.doc.fieldsOn(page)) : [];
+                        }
+                        Connections {
+                            target: view.doc
+                            function onRevisionChanged() { pageItem.linksRead = false; if (hoverWatch.hovered) pageItem.readLinks(); }
+                        }
+                        HoverHandler { id: hoverWatch; onHoveredChanged: if (hovered) pageItem.readLinks() }
+                        // Form fields: a text field is edited in place, a box ticked, a list chosen from a menu
+                        Repeater {
+                            model: pageItem.fields
+                            Item {
+                                id: field
+                                required property var modelData
+                                x: modelData.r[0] * view.zoom
+                                y: modelData.r[1] * view.zoom
+                                width: (modelData.r[2] - modelData.r[0]) * view.zoom
+                                height: (modelData.r[3] - modelData.r[1]) * view.zoom
+                                z: 4
+                                visible: view.textTool && modelData.kind >= 2 && modelData.kind !== 6
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: fieldArea.containsMouse || fieldEdit.activeFocus ? FiliTheme.alpha(FiliTheme.accentColor, 0.18) : "transparent"
+                                    border.width: fieldArea.containsMouse || fieldEdit.activeFocus ? 1 : 0
+                                    border.color: FiliTheme.accentColor
+                                }
+                                TextInput {
+                                    id: fieldEdit
+                                    visible: activeFocus
+                                    anchors { fill: parent; leftMargin: 2; rightMargin: 2 }
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    clip: true
+                                    font.pixelSize: Math.max(8, Math.min(parent.height * 0.7, 12 * view.zoom))
+                                    color: "#000000"
+                                    selectByMouse: true
+                                    onAccepted: { view.doc.setField(pageItem.page, field.modelData.index, text, false); view.forceActiveFocus(); }
+                                    onActiveFocusChanged: if (!activeFocus && text !== field.modelData.value) view.doc.setField(pageItem.page, field.modelData.index, text, false)
+                                    Keys.onEscapePressed: { text = field.modelData.value; view.forceActiveFocus(); }
+                                }
+                                MouseArea {
+                                    id: fieldArea
+                                    anchors.fill: parent
+                                    visible: !fieldEdit.activeFocus
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        const k = field.modelData.kind;
+                                        if (k === 7) {
+                                            fieldEdit.text = field.modelData.value;
+                                            fieldEdit.forceActiveFocus();
+                                            fieldEdit.selectAll();
+                                        } else if (k === 2 || k === 5)
+                                            view.doc.setField(pageItem.page, field.modelData.index, "", true);
+                                        else if (k === 3 || k === 4) {
+                                            const p = mapToItem(null, 0, height);
+                                            view.fieldChoice(pageItem.page, field.modelData, p.x, p.y);
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Repeater {
                             model: pageItem.links
                             MouseArea {
@@ -367,11 +438,11 @@ Item {
                         MouseArea {
                             anchors.fill: parent
                             z: 1
-                            enabled: view.tool === "select"
+                            enabled: view.textTool
                             hoverEnabled: true
                             cursorShape: Qt.IBeamCursor
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onEntered: if (!pageItem.linksRead && view.doc) { pageItem.linksRead = true; pageItem.links = JSON.parse(view.doc.linksOn(pageItem.page)); }
+                            onEntered: pageItem.readLinks()
                             onPressed: m => {
                                 if (m.button === Qt.RightButton)
                                     return;
@@ -402,7 +473,11 @@ Item {
                                 const q = mapToItem(flick, m.x, m.y);
                                 autoScroll.dy = q.y < 30 ? -20 : q.y > flick.height - 30 ? 20 : 0;
                             }
-                            onReleased: autoScroll.dy = 0
+                            onReleased: {
+                                autoScroll.dy = 0;
+                                if (view.tool !== "select" && view.doc.selectedText !== "")
+                                    view.textMarked();
+                            }
                             onClicked: m => {
                                 if (m.button === Qt.RightButton) {
                                     const p = mapToItem(null, m.x, m.y);
@@ -414,7 +489,7 @@ Item {
                         Loader {
                             anchors.fill: parent
                             z: 3
-                            active: view.overlay !== null && view.tool !== "select" && view.tool !== "hand"
+                            active: view.overlay !== null && !view.textTool && view.tool !== "hand"
                             sourceComponent: view.overlay
                             onLoaded: {
                                 item.page = Qt.binding(() => pageItem.page);

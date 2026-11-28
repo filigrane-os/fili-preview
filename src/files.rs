@@ -280,3 +280,73 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+// ---- Screenshots -----------------------------------------------------------------------------------------------------
+
+/// The pattern of niri's `screenshot-path` in its configuration (the first one not commented out), if any
+fn niri_screenshot_pattern() -> Option<String> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let dir = std::env::var("XDG_CONFIG_HOME").unwrap_or_else(|_| format!("{home}/.config"));
+    let text = std::fs::read_to_string(format!("{dir}/niri/config.kdl")).ok()?;
+    text.lines().map(str::trim).find_map(|l| {
+        let rest = l.strip_prefix("screenshot-path")?.trim();
+        rest.strip_prefix('"')?.split('"').next().map(String::from)
+    })
+}
+
+/// The %Y %m %d %H %M %S of a pattern, in local time
+pub fn strftime(pattern: &str, t: &libc::tm) -> String {
+    pattern
+        .replace("%Y", &format!("{:04}", t.tm_year + 1900))
+        .replace("%m", &format!("{:02}", t.tm_mon + 1))
+        .replace("%d", &format!("{:02}", t.tm_mday))
+        .replace("%H", &format!("{:02}", t.tm_hour))
+        .replace("%M", &format!("{:02}", t.tm_min))
+        .replace("%S", &format!("{:02}", t.tm_sec))
+}
+
+fn local_now() -> libc::tm {
+    let now = unsafe { libc::time(std::ptr::null_mut()) };
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    unsafe { libc::localtime_r(&now, &mut tm) };
+    tm
+}
+
+/// Where an annotated screenshot is saved: the folder of `[markup] screenshots`, else niri's screenshot path, else
+/// ~/Pictures/Screenshots; the name follows niri's pattern ("Screenshot from 2026-11-28 10-15-00.png"), never an existing file
+pub fn screenshot_path(folder_setting: Option<String>) -> PathBuf {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let expand = |p: &str| if let Some(r) = p.strip_prefix("~/") { format!("{home}/{r}") } else { p.to_string() };
+    let pattern = niri_screenshot_pattern()
+        .map(|p| expand(&p))
+        .unwrap_or_else(|| format!("{home}/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"));
+    let mut path = PathBuf::from(strftime(&pattern, &local_now()));
+    if let Some(dir) = folder_setting.filter(|d| !d.trim().is_empty()) {
+        path = PathBuf::from(expand(dir.trim())).join(path.file_name().unwrap_or_default());
+    }
+    if let Some(d) = path.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let (stem, ext) = (
+        path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+        path.extension().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "png".into()),
+    );
+    let mut n = 1;
+    while path.exists() {
+        n += 1;
+        path = path.with_file_name(format!("{stem} ({n}).{ext}"));
+    }
+    path
+}
+
+#[cfg(test)]
+mod screenshot_tests {
+    use super::*;
+
+    #[test]
+    fn patterns_take_the_time() {
+        let mut t: libc::tm = unsafe { std::mem::zeroed() };
+        (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec) = (126, 10, 28, 9, 5, 7);
+        assert_eq!(strftime("Shot %Y-%m-%d %H-%M-%S.png", &t), "Shot 2026-11-28 09-05-07.png");
+    }
+}

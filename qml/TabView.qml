@@ -11,6 +11,11 @@ Item {
     property string layout: "continuous"
     property string tool: "select"
     property Component overlay: null
+    property Component imageOverlay: null
+    // The markup of a picture, until it is saved: [{kind, pts, color, width, text, size, n}] in pixels of the picture
+    property var marks: []
+    signal textMarked()
+    signal fieldChoice(int page, var field, real x, real y)
     property var currentHit: null
     // Settings of [view] for a document that opens
     property string startZoom: "fit-width"
@@ -53,6 +58,8 @@ Item {
             onLinkActivated: uri => tab.linkActivated(uri)
             onContextRequested: (x, y) => tab.contextRequested(x, y)
             onPageClicked: p => tab.pageClicked(p)
+            onTextMarked: tab.textMarked()
+            onFieldChoice: (p, f, x, y) => tab.fieldChoice(p, f, x, y)
         }
     }
     Component {
@@ -60,7 +67,7 @@ Item {
         ImageView {
             doc: tab.doc
             tool: tab.tool === "select" ? "hand" : tab.tool
-            overlay: tab.overlay
+            overlay: tab.imageOverlay
             onContextRequested: (x, y) => tab.contextRequested(x, y)
         }
     }

@@ -16,7 +16,16 @@ fn main() {
     mupdf();
     CxxQtBuilder::new_qml_module(
         QmlModule::new("Fili.Epreuve")
-            .qml_files(["qml/Main.qml", "qml/TabView.qml", "qml/DocView.qml", "qml/ImageView.qml", "qml/TextView.qml"])
+            .qml_files([
+                "qml/Main.qml",
+                "qml/TabView.qml",
+                "qml/DocView.qml",
+                "qml/ImageView.qml",
+                "qml/TextView.qml",
+                "qml/MarkupBar.qml",
+                "qml/PageMarkup.qml",
+                "qml/ImageMarkup.qml",
+            ])
             .depend("Fili.UI")
             .depend("QtQuick")
             .depend("QtQuick.Controls"),

@@ -598,7 +598,7 @@ int ep_write_pdf(fz_context *ctx, fz_document *doc, const char *path)
 static enum pdf_annot_type annot_type(int kind)
 {
 	static const enum pdf_annot_type types[] = {PDF_ANNOT_HIGHLIGHT, PDF_ANNOT_UNDERLINE, PDF_ANNOT_STRIKE_OUT, PDF_ANNOT_INK,
-		PDF_ANNOT_SQUARE, PDF_ANNOT_CIRCLE, PDF_ANNOT_LINE, PDF_ANNOT_FREE_TEXT, PDF_ANNOT_TEXT, PDF_ANNOT_REDACT};
+		PDF_ANNOT_SQUARE, PDF_ANNOT_CIRCLE, PDF_ANNOT_LINE, PDF_ANNOT_FREE_TEXT, PDF_ANNOT_TEXT, PDF_ANNOT_REDACT, PDF_ANNOT_LINE};
 	return kind >= 0 && kind < (int)(sizeof types / sizeof *types) ? types[kind] : PDF_ANNOT_UNKNOWN;
 }
 
@@ -673,6 +673,9 @@ int ep_annot_add(fz_context *ctx, fz_document *doc, int number, int kind, const 
 		}
 		case PDF_ANNOT_LINE:
 			pdf_set_annot_line(ctx, annot, fz_make_point(pts[0], pts[1]), fz_make_point(pts[2], pts[3]));
+			/* kind 10: the same line with an arrow head at its end */
+			if (kind == 10)
+				pdf_set_annot_line_ending_styles(ctx, annot, PDF_ANNOT_LE_NONE, PDF_ANNOT_LE_OPEN_ARROW);
 			break;
 		case PDF_ANNOT_TEXT:
 			pdf_set_annot_rect(ctx, annot, fz_make_rect(pts[0], pts[1], pts[0] + 20, pts[1] + 20));

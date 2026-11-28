@@ -52,6 +52,12 @@
       "reads": true
     },
     {
+      "verb": "mark",
+      "args": "JSON",
+      "summary": "Do what a Markup tool does with the mouse: {tool, page, pts: [[x, y], ...], text} (tests)",
+      "reads": false
+    },
+    {
       "verb": "grab",
       "args": "FILE",
       "summary": "Write a PNG picture of the window to FILE (tests)",
@@ -271,6 +277,35 @@
       "name": "rotate-right",
       "label": "Rotate Right",
       "keys": "Ctrl+R"
+    },
+    {
+      "name": "flip-horizontal",
+      "label": "Flip Horizontal"
+    },
+    {
+      "name": "flip-vertical",
+      "label": "Flip Vertical"
+    },
+    {
+      "name": "resize",
+      "label": "Resize…"
+    },
+    {
+      "name": "markup",
+      "label": "Show Markup Toolbar",
+      "keys": "Ctrl+Shift+A"
+    },
+    {
+      "name": "apply-redactions",
+      "label": "Apply Redactions"
+    },
+    {
+      "name": "signature",
+      "label": "Signature…"
+    },
+    {
+      "name": "export-image",
+      "label": "Export Picture…"
     },
     {
       "name": "delete-pages",

@@ -94,6 +94,10 @@
           "exec": "fili-preview ctl --pid %pid action export-clean"
         },
         {
+          "label": "Export Picture…",
+          "exec": "fili-preview ctl --pid %pid action export-image"
+        },
+        {
           "sep": true
         },
         {
@@ -283,6 +287,42 @@
           "label": "Delete Pages",
           "exec": "fili-preview ctl --pid %pid action delete-pages",
           "keys": "Ctrl+Backspace"
+        }
+      ]
+    },
+    {
+      "label": "Markup",
+      "children": [
+        {
+          "label": "Show Markup Toolbar",
+          "exec": "fili-preview ctl --pid %pid action markup",
+          "keys": "Ctrl+Shift+A"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Signature…",
+          "exec": "fili-preview ctl --pid %pid action signature"
+        },
+        {
+          "label": "Apply Redactions",
+          "exec": "fili-preview ctl --pid %pid action apply-redactions"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Flip Horizontal",
+          "exec": "fili-preview ctl --pid %pid action flip-horizontal"
+        },
+        {
+          "label": "Flip Vertical",
+          "exec": "fili-preview ctl --pid %pid action flip-vertical"
+        },
+        {
+          "label": "Resize…",
+          "exec": "fili-preview ctl --pid %pid action resize"
         }
       ]
     },

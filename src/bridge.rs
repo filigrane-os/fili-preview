@@ -164,6 +164,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "imageSize"]
         fn image_size(self: &Fili, path: &QString) -> QString;
+        // Where an annotated screenshot is saved (a new file name in the screenshot folder)
+        #[qinvokable]
+        #[cxx_name = "screenshotPath"]
+        fn screenshot_path(self: &Fili) -> QString;
         // A new window of Épreuve on this file (a tab moved out of the window)
         #[qinvokable]
         #[cxx_name = "spawnWindow"]
@@ -213,6 +217,10 @@ pub mod qobject {
         #[qproperty(bool, can_redo, cxx_name = "canRedo", READ, NOTIFY = changed)]
         // The last save went through fili-tx: Revert to Original can undo it
         #[qproperty(bool, reversible, READ, NOTIFY = changed)]
+        // The file a picture is shown from: the original, or its copy after an operation of the Markup bar
+        #[qproperty(QString, display, READ, NOTIFY = changed)]
+        // Counts the changes of the annotations (the sidebar reads annotations() again)
+        #[qproperty(i32, annot_rev, cxx_name = "annotRev", READ, NOTIFY = changed)]
         type EpDocument = super::EpDocumentRust;
 
         #[qsignal]
@@ -312,6 +320,51 @@ pub mod qobject {
         // Drops the edits (the file is read again); after a save, gives the original back (fili-tx undo)
         #[qinvokable]
         fn revert(self: Pin<&mut EpDocument>) -> QString;
+        // Markup of a PDF. kind: 0 highlight, 1 underline, 2 strike out, 3 ink, 4 rectangle, 5 ellipse, 6 line, 7 text, 8 note,
+        // 9 redaction box, 10 arrow; points as JSON [x, y, x, y...] in points of the page (ink strokes separated by null);
+        // colour "#rrggbb"
+        #[qinvokable]
+        fn annotate(
+            self: Pin<&mut EpDocument>,
+            page: i32,
+            kind: i32,
+            points: &QString,
+            color: &QString,
+            width: f64,
+            text: &QString,
+            size: f64,
+        ) -> bool;
+        // Highlight, underline, strike out or redact the selected text; the number of pages marked
+        #[qinvokable]
+        #[cxx_name = "annotateSelection"]
+        fn annotate_selection(self: Pin<&mut EpDocument>, kind: i32, color: &QString) -> i32;
+        // Every annotation, JSON [{page, index, type, r, contents}]
+        #[qinvokable]
+        fn annotations(self: &EpDocument) -> QString;
+        #[qinvokable]
+        #[cxx_name = "deleteAnnotation"]
+        fn delete_annotation(self: Pin<&mut EpDocument>, page: i32, index: i32) -> bool;
+        // Removes for good what is under the redaction boxes (text, pictures, drawings); the number of pages changed
+        #[qinvokable]
+        #[cxx_name = "applyRedactions"]
+        fn apply_redactions(self: Pin<&mut EpDocument>) -> i32;
+        // Form fields of a page, JSON [{index, kind, r, name, value, options}]; a field set (text, choice) or toggled
+        #[qinvokable]
+        #[cxx_name = "fieldsOn"]
+        fn fields_on(self: &EpDocument, page: i32) -> QString;
+        #[qinvokable]
+        #[cxx_name = "setField"]
+        fn set_field(self: Pin<&mut EpDocument>, page: i32, index: i32, value: &QString, toggle: bool) -> bool;
+        // An operation on the pixels of a picture (see src/imageops.rs, Op::parse); "" or the error
+        #[qinvokable]
+        #[cxx_name = "imageOp"]
+        fn image_op(self: Pin<&mut EpDocument>, op: &QString) -> QString;
+        // Writes a picture: `composed` is the PNG of the picture with its markup grabbed by the window ("" without markup);
+        // over the file (`dest` empty, through fili-tx) or to `dest` in the format of its name (PNG, JPEG, WebP, TIFF,
+        // BMP, PDF); "" or the error
+        #[qinvokable]
+        #[cxx_name = "saveImage"]
+        fn save_image(self: Pin<&mut EpDocument>, composed: &QString, dest: &QString) -> QString;
         // The text of pages `from..=to` (0-based), for the assistant and Copy
         #[qinvokable]
         #[cxx_name = "pageText"]
@@ -723,6 +776,10 @@ impl qobject::Fili {
         files::remember(&app_state_dir(), &path.to_string(), page);
     }
 
+    pub fn screenshot_path(&self) -> QString {
+        QString::from(&files::screenshot_path(theme::setting("markup", "screenshots")).display().to_string())
+    }
+
     pub fn spawn_window(&self, path: &QString) {
         let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("fili-preview"));
         if let Ok(mut child) = quiet(std::process::Command::new(exe).arg("--new-window").arg(path.to_string())).spawn() {
@@ -821,6 +878,11 @@ pub struct EpDocumentRust {
     // Transaction of fili-tx of the last save, and when Épreuve itself last wrote the file (its own change is not a reload)
     saved_tx: Option<String>,
     own_write: Option<Instant>,
+    display: QString,
+    annot_rev: i32,
+    // Copies of a picture after each operation, and how many of them are applied (Undo goes back one)
+    img_steps: Vec<PathBuf>,
+    img_at: usize,
 }
 
 impl Drop for EpDocumentRust {
@@ -888,6 +950,11 @@ impl qobject::EpDocument {
                 // Qt draws the picture; the document has one page whose size QML reports
                 let mut me = self.as_mut().rust_mut();
                 me.page_count = 1;
+                me.editable = true;
+                for f in me.img_steps.drain(..) {
+                    let _ = std::fs::remove_file(f);
+                }
+                me.img_at = 0;
                 Ok(())
             }
             Some(k) => crate::text::load(Path::new(&path), k).map(|t| {
@@ -905,6 +972,8 @@ impl qobject::EpDocument {
             me.changed_on_disk = false;
             me.can_undo = false;
             me.can_redo = false;
+            me.display = me.path.clone();
+            me.annot_rev = me.annot_rev.wrapping_add(1);
         }
         ok
     }
@@ -1254,7 +1323,7 @@ impl qobject::EpDocument {
         let (id, pdf, opened) = (self.doc_id as u32, self.pdf, self.opened);
         let r = match self.kind.to_string().as_str() {
             "paged" if opened && pdf => engine::call(move |mu| mu.save_pdf(id, &dest, false, true)),
-            "image" => crate::imageops::strip_metadata(Path::new(&self.path.to_string()), Path::new(&dest)),
+            "image" => crate::imageops::strip_metadata(Path::new(&self.display.to_string()), Path::new(&dest)),
             _ => Err(i18n::tr("Only a PDF or a picture can be exported without metadata").to_string()),
         };
         QString::from(&r.err().unwrap_or_default())
@@ -1330,6 +1399,13 @@ impl qobject::EpDocument {
     }
 
     pub fn undo(mut self: Pin<&mut Self>) {
+        if self.kind.to_string() == "image" {
+            if self.img_at > 0 {
+                let at = self.img_at - 1;
+                self.as_mut().image_step(at);
+            }
+            return;
+        }
         let id = self.doc_id as u32;
         if self.can_undo && engine::call(move |mu| mu.undo(id, false)).is_ok() {
             self.as_mut().edited();
@@ -1337,6 +1413,13 @@ impl qobject::EpDocument {
     }
 
     pub fn redo(mut self: Pin<&mut Self>) {
+        if self.kind.to_string() == "image" {
+            if self.img_at < self.img_steps.len() {
+                let at = self.img_at + 1;
+                self.as_mut().image_step(at);
+            }
+            return;
+        }
         let id = self.doc_id as u32;
         if self.can_redo && engine::call(move |mu| mu.undo(id, true)).is_ok() {
             self.as_mut().edited();
@@ -1423,6 +1506,210 @@ impl qobject::EpDocument {
         QString::default()
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn annotate(
+        mut self: Pin<&mut Self>,
+        page: i32,
+        kind: i32,
+        points: &QString,
+        color: &QString,
+        width: f64,
+        text: &QString,
+        size: f64,
+    ) -> bool {
+        // null separates two strokes of ink: NaN for the shim
+        let pts: Vec<f32> = serde_json::from_str::<Vec<Option<f64>>>(&points.to_string())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|v| v.map_or(f32::NAN, |v| v as f32))
+            .collect();
+        if pts.len() < 2 {
+            return false;
+        }
+        let rgb = rgb_of(&color.to_string());
+        let text = text.to_string();
+        let opacity = if kind == 0 { 0.5 } else { 1.0 };
+        let r = self.as_mut().page_op("Markup", move |mu, id| {
+            mu.add_annot(id, page, kind, &pts, rgb, opacity, width as f32, &text, size as f32).map(|_| ())
+        });
+        self.as_mut().rust_mut().annot_rev += 1;
+        self.as_mut().changed();
+        r.is_ok()
+    }
+
+    pub fn annotate_selection(mut self: Pin<&mut Self>, kind: i32, color: &QString) -> i32 {
+        let marks: Vec<(i32, Vec<f32>)> =
+            self.selection.iter().map(|(p, boxes)| (*p, boxes.iter().flat_map(|b| b.iter().copied()).collect())).collect();
+        if marks.is_empty() {
+            return 0;
+        }
+        let n = marks.len() as i32;
+        let rgb = rgb_of(&color.to_string());
+        let opacity = if kind == 0 { 0.5 } else { 1.0 };
+        let r = self.as_mut().page_op("Markup", move |mu, id| {
+            marks.iter().try_for_each(|(page, pts)| mu.add_annot(id, *page, kind, pts, rgb, opacity, 1.0, "", 0.0).map(|_| ()))
+        });
+        self.as_mut().rust_mut().annot_rev += 1;
+        self.as_mut().changed();
+        if r.is_ok() { n } else { 0 }
+    }
+
+    pub fn annotations(&self) -> QString {
+        if !self.opened || !self.pdf || self.locked {
+            return QString::from("[]");
+        }
+        let (id, n) = (self.doc_id as u32, self.page_count);
+        let list = engine::call(move |mu| {
+            let mut out = Vec::new();
+            for page in 0..n {
+                for (index, a) in mu.annots(id, page).unwrap_or_default().into_iter().enumerate() {
+                    // Links and pop-up windows of notes are not annotations of the user
+                    if a.kind == 1 || a.kind == 16 {
+                        continue;
+                    }
+                    out.push(json!({ "page": page, "index": index, "type": a.kind, "r": a.rect, "contents": a.contents }));
+                }
+            }
+            out
+        });
+        QString::from(&serde_json::to_string(&list).unwrap())
+    }
+
+    pub fn delete_annotation(mut self: Pin<&mut Self>, page: i32, index: i32) -> bool {
+        let r = self.as_mut().page_op("Delete annotation", move |mu, id| mu.delete_annot(id, page, index));
+        self.as_mut().rust_mut().annot_rev += 1;
+        self.as_mut().changed();
+        r.is_ok()
+    }
+
+    pub fn apply_redactions(mut self: Pin<&mut Self>) -> i32 {
+        let n = self.page_count;
+        let pages: Vec<i32> = (0..n)
+            .filter(|p| {
+                let (id, p) = (self.doc_id as u32, *p);
+                engine::call(move |mu| mu.annots(id, p).unwrap_or_default().iter().any(|a| a.kind == 12))
+            })
+            .collect();
+        if pages.is_empty() {
+            return 0;
+        }
+        let count = pages.len() as i32;
+        let r = self.as_mut().page_op("Redact", move |mu, id| pages.iter().try_for_each(|p| mu.apply_redactions(id, *p)));
+        self.as_mut().rust_mut().annot_rev += 1;
+        self.as_mut().changed();
+        if r.is_ok() { count } else { 0 }
+    }
+
+    pub fn fields_on(&self, page: i32) -> QString {
+        if !self.opened || !self.pdf || self.locked {
+            return QString::from("[]");
+        }
+        let id = self.doc_id as u32;
+        let list = engine::call(move |mu| mu.widgets(id, page).unwrap_or_default());
+        let v: Vec<_> = list
+            .iter()
+            .enumerate()
+            .map(|(i, w)| json!({ "index": i, "kind": w.kind, "r": w.rect, "name": w.name, "value": w.value, "options": w.options }))
+            .collect();
+        QString::from(&serde_json::to_string(&v).unwrap())
+    }
+
+    pub fn set_field(self: Pin<&mut Self>, page: i32, index: i32, value: &QString, toggle: bool) -> bool {
+        let value = value.to_string();
+        self.page_op("Fill in", move |mu, id| mu.set_widget(id, page, index, if toggle { None } else { Some(&value) })).is_ok()
+    }
+
+    // Shows the copy of a picture after `at` operations (0: the original)
+    fn image_step(mut self: Pin<&mut Self>, at: usize) {
+        let mut me = self.as_mut().rust_mut();
+        me.img_at = at;
+        me.display = if at == 0 { me.path.clone() } else { QString::from(&me.img_steps[at - 1].display().to_string()) };
+        me.dirty = at > 0;
+        me.can_undo = at > 0;
+        me.can_redo = at < me.img_steps.len();
+        me.revision = me.revision.wrapping_add(1);
+        drop(me);
+        self.as_mut().changed();
+    }
+
+    pub fn image_op(mut self: Pin<&mut Self>, op: &QString) -> QString {
+        let Some(op) = crate::imageops::Op::parse(&op.to_string()) else { return QString::from("unknown operation") };
+        let src = PathBuf::from(self.display.to_string());
+        let result = crate::imageops::load(&src).and_then(|img| crate::imageops::apply(img, &op)).and_then(|img| {
+            let dest = files::temp_file(&app_state_dir().join("work"), "png");
+            crate::imageops::save(&img, &dest).map(|_| dest)
+        });
+        match result {
+            Ok(dest) => {
+                let at = self.img_at;
+                {
+                    let mut me = self.as_mut().rust_mut();
+                    // A new operation drops the ones undone
+                    for f in me.img_steps.drain(at..) {
+                        let _ = std::fs::remove_file(f);
+                    }
+                    me.img_steps.push(dest);
+                }
+                self.as_mut().image_step(at + 1);
+                QString::default()
+            }
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    pub fn save_image(mut self: Pin<&mut Self>, composed: &QString, dest: &QString) -> QString {
+        let composed = composed.to_string();
+        let source = if composed.is_empty() { PathBuf::from(self.display.to_string()) } else { PathBuf::from(&composed) };
+        let original = PathBuf::from(self.path.to_string());
+        let dest = dest.to_string();
+        let over = dest.is_empty() || Path::new(&dest) == original;
+        let target = if over { original.clone() } else { PathBuf::from(&dest) };
+        let exists = target.exists();
+        let write_to = if exists { crate::save::sibling_temp(&target) } else { target.clone() };
+        let pdf = target.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+        let written = if pdf {
+            let (s, w) = (source.display().to_string(), write_to.display().to_string());
+            let tmp = u32::MAX - 2 - self.doc_id as u32;
+            engine::call(move |mu| {
+                mu.open(tmp, &s)?;
+                let r = mu.write_pdf(tmp, &w);
+                mu.close(tmp);
+                r
+            })
+        } else {
+            crate::imageops::load(&source).and_then(|img| crate::imageops::save(&img, &write_to))
+        };
+        let r = written.and_then(|_| {
+            if over {
+                self.as_mut().rust_mut().own_write = Some(Instant::now());
+            }
+            if exists {
+                crate::save::swap_in(&target, &write_to, &app_state_dir().join("originals"))
+            } else {
+                crate::save::made(&target);
+                Ok(None)
+            }
+        });
+        if exists {
+            let _ = std::fs::remove_file(&write_to);
+        }
+        match r {
+            Ok(tx) => {
+                if over {
+                    {
+                        let mut me = self.as_mut().rust_mut();
+                        me.reversible = tx.is_some();
+                        me.saved_tx = tx;
+                    }
+                    self.as_mut().load();
+                    self.as_mut().changed();
+                }
+                QString::default()
+            }
+            Err(e) => QString::from(&e),
+        }
+    }
+
     pub fn page_text(&self, from: i32, to: i32) -> QString {
         match self.kind.to_string().as_str() {
             "paged" if self.opened && !self.locked => {
@@ -1437,6 +1724,16 @@ impl qobject::EpDocument {
             "text" | "markdown" | "code" => QString::from(&std::fs::read_to_string(self.path.to_string()).unwrap_or_default()),
             _ => QString::default(),
         }
+    }
+}
+
+/// "#rrggbb" as three components 0..1 (sand when it cannot be read)
+fn rgb_of(c: &str) -> [f32; 3] {
+    let h = c.trim_start_matches('#');
+    let n = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).map(|v| v as f32 / 255.0);
+    match (n(0), n(2), n(4)) {
+        (Some(r), Some(g), Some(b)) if h.len() == 6 => [r, g, b],
+        _ => [0.82, 0.75, 0.57],
     }
 }
 
