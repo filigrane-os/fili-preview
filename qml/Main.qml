@@ -146,11 +146,17 @@ ApplicationWindow {
             unsavedDialog.ask(-2);
             return;
         }
+        leave();
+    }
+    // Leaving for good: Qt.quit() first closes the window, and onClosing must not ask again about edits already given up
+    property bool leaving: false
+    function leave() {
+        leaving = true;
         forget();
         Qt.quit();
     }
     onClosing: close => {
-        if (tabs.some(t => isDirty(t))) {
+        if (!leaving && tabs.some(t => isDirty(t))) {
             close.accepted = false;
             quit();
         } else
@@ -1992,10 +1998,9 @@ ApplicationWindow {
                 label: Fili.tr("Don't Save")
                 onClicked: {
                     unsavedDialog.close();
-                    if (unsavedDialog.target === -2) {
-                        win.forget();
-                        Qt.quit();
-                    } else
+                    if (unsavedDialog.target === -2)
+                        win.leave();
+                    else
                         win.closeTab(unsavedDialog.target, true);
                 }
             }
