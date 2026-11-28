@@ -333,6 +333,8 @@ pub mod qobject {
             width: f64,
             text: &QString,
             size: f64,
+            // Text: Helv, TiRo or Cour (the base fonts of PDF: Helvetica, Times, Courier)
+            font: &QString,
         ) -> bool;
         // Highlight, underline, strike out or redact the selected text; the number of pages marked
         #[qinvokable]
@@ -1516,6 +1518,7 @@ impl qobject::EpDocument {
         width: f64,
         text: &QString,
         size: f64,
+        font: &QString,
     ) -> bool {
         // null separates two strokes of ink: NaN for the shim
         let pts: Vec<f32> = serde_json::from_str::<Vec<Option<f64>>>(&points.to_string())
@@ -1527,10 +1530,11 @@ impl qobject::EpDocument {
             return false;
         }
         let rgb = rgb_of(&color.to_string());
-        let text = text.to_string();
+        let (text, font) = (text.to_string(), font.to_string());
+        let font = if ["Helv", "TiRo", "Cour"].contains(&font.as_str()) { font } else { "Helv".to_string() };
         let opacity = if kind == 0 { 0.5 } else { 1.0 };
         let r = self.as_mut().page_op("Markup", move |mu, id| {
-            mu.add_annot(id, page, kind, &pts, rgb, opacity, width as f32, &text, size as f32).map(|_| ())
+            mu.add_annot(id, page, kind, &pts, rgb, opacity, width as f32, &text, size as f32, &font).map(|_| ())
         });
         self.as_mut().rust_mut().annot_rev += 1;
         self.as_mut().changed();
@@ -1547,7 +1551,9 @@ impl qobject::EpDocument {
         let rgb = rgb_of(&color.to_string());
         let opacity = if kind == 0 { 0.5 } else { 1.0 };
         let r = self.as_mut().page_op("Markup", move |mu, id| {
-            marks.iter().try_for_each(|(page, pts)| mu.add_annot(id, *page, kind, pts, rgb, opacity, 1.0, "", 0.0).map(|_| ()))
+            marks
+                .iter()
+                .try_for_each(|(page, pts)| mu.add_annot(id, *page, kind, pts, rgb, opacity, 1.0, "", 0.0, "").map(|_| ()))
         });
         self.as_mut().rust_mut().annot_rev += 1;
         self.as_mut().changed();

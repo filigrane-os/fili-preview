@@ -27,12 +27,12 @@ Item {
         z: 2
         host: m.host
         zoom: m.zoom
-        size: 14 + m.host.markupWidth * 3
+        size: m.host.imageTextSize
         color: m.host.markupColor
-        family: "Jost"
+        family: m.host.imageFont
         weight: Font.DemiBold
         pad: 0
-        onCommitted: (text, w, h) => m.host.addImageMark({ kind: "text", pts: [{ x: at.x, y: at.y }], text: text, color: m.host.markupColor, width: m.host.markupWidth, size: size, line: h / Math.max(1, text.split("\n").length) })
+        onCommitted: (text, w, h) => m.host.addImageMark({ kind: "text", pts: [{ x: at.x, y: at.y }], text: text, color: m.host.markupColor, width: m.host.markupWidth, size: size, family: family, line: h / Math.max(1, text.split("\n").length) })
     }
     onMarksChanged: canvas.requestPaint()
     onZoomChanged: canvas.requestPaint()
@@ -77,7 +77,7 @@ Item {
                 c.fill();
             }
         } else if (k.kind === "text") {
-            c.font = "600 " + Math.round(k.size * z) + "px Jost";
+            c.font = "600 " + Math.round(k.size * z) + "px '" + (k.family || "Jost") + "'";
             c.textBaseline = "top";
             // A thin outline in the opposite colour keeps the text readable on any background
             c.lineWidth = Math.max(1, k.size * z / 10);

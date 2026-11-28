@@ -26,10 +26,10 @@ Item {
         z: 2
         host: m.host
         zoom: m.zoom
-        size: 10 + m.host.markupWidth
+        size: m.host.pdfTextSize
         color: m.host.markupColor
-        family: "Nimbus Sans"
-        onCommitted: (text, w, h) => m.host.placeText(m.page, at.x, at.y, w, h, text, size)
+        family: m.host.pdfFamily
+        onCommitted: (text, w, h) => m.host.placeText(m.page, at.x, at.y, w, h, text, size, m.host.pdfFont)
     }
 
     Canvas {

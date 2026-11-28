@@ -447,6 +447,8 @@ ApplicationWindow {
             return { ok: false, error: "nothing to mark up" };
         const pts = (m.pts || []).map(q => ({ x: q[0], y: q[1] }));
         if (m.color) markupColor = m.color;
+        if (m.font) view.image ? imageFont = m.font : pdfFont = m.font;
+        if (m.size) view.image ? imageTextSize = m.size : pdfTextSize = m.size;
         // The Text tool as a user drives it: a click opens the text in place, then typing, then laying it down
         if (m.tool === "text" && m.text === undefined) {
             markupOn = true;
@@ -472,7 +474,7 @@ ApplicationWindow {
             markupTool = m.tool;
             markSelection();
         } else if (m.tool === "text" || m.tool === "note")
-            doc.annotate(m.page, annotKinds[m.tool], JSON.stringify(m.tool === "note" ? [pts[0].x, pts[0].y] : [pts[0].x, pts[0].y, pts[1].x, pts[1].y]), markupColor, 0, m.text || "", 12);
+            doc.annotate(m.page, annotKinds[m.tool], JSON.stringify(m.tool === "note" ? [pts[0].x, pts[0].y] : [pts[0].x, pts[0].y, pts[1].x, pts[1].y]), markupColor, 0, m.text || "", m.size || pdfTextSize, m.font || pdfFont);
         else
             finishMark(m.page, m.tool, pts);
         return { ok: true, marks: view.marks.length, dirty: dirty };
@@ -708,6 +710,24 @@ ApplicationWindow {
     property bool markupOn: false
     // The text being typed in place (TextPlacer), laid down when the tool or the markup changes
     property Item textEditor: null
+    // Font and size of the Text tool, kept between two launches. A PDF takes the base fonts every reader has (written by
+    // MuPDF; typed in their metric twins Nimbus Sans, Roman, Mono PS); a picture any font of the system
+    readonly property var pdfFonts: [
+        { label: "Helvetica", value: "Helv", family: "Nimbus Sans" },
+        { label: "Times", value: "TiRo", family: "Nimbus Roman" },
+        { label: "Courier", value: "Cour", family: "Nimbus Mono PS" }
+    ]
+    readonly property var imageFonts: ["Jost", "Inter", "Noto Sans", "DejaVu Sans", "Liberation Sans", "Nimbus Sans", "Noto Serif", "DejaVu Serif", "Liberation Serif", "Nimbus Roman", "JetBrains Mono", "Nimbus Mono PS"].filter(f => f === "Jost" || Qt.fontFamilies().includes(f))
+    readonly property var textSizes: [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96]
+    property string pdfFont: ["Helv", "TiRo", "Cour"].includes(Fili.uiState("pdf_font")) ? Fili.uiState("pdf_font") : "Helv"
+    property int pdfTextSize: parseInt(Fili.uiState("pdf_text_size")) || 12
+    property string imageFont: Fili.uiState("image_font") || "Jost"
+    property int imageTextSize: parseInt(Fili.uiState("image_text_size")) || 28
+    onPdfFontChanged: Fili.setUiState("pdf_font", pdfFont)
+    onPdfTextSizeChanged: Fili.setUiState("pdf_text_size", String(pdfTextSize))
+    onImageFontChanged: Fili.setUiState("image_font", imageFont)
+    onImageTextSizeChanged: Fili.setUiState("image_text_size", String(imageTextSize))
+    readonly property string pdfFamily: (pdfFonts.find(f => f.value === pdfFont) || pdfFonts[0]).family
     signal textRequested(int page, real x, real y)
     onMarkupToolChanged: if (textEditor) textEditor.commit()
     onMarkupOnChanged: if (textEditor) textEditor.commit()
@@ -738,16 +758,16 @@ ApplicationWindow {
         const flat = [];
         for (const q of pts)
             flat.push(q.x, q.y);
-        doc.annotate(page, annotKinds[tool], JSON.stringify(flat), markupColor, markupWidth, "", 0);
+        doc.annotate(page, annotKinds[tool], JSON.stringify(flat), markupColor, markupWidth, "", 0, "");
     }
     // Text typed in place on a page of a PDF: a free text annotation of the size it had on screen
-    function placeText(page, x, y, w, h, text, size) {
-        doc.annotate(page, 7, JSON.stringify([x, y, x + w, y + h]), markupColor, 0, text, size);
+    function placeText(page, x, y, w, h, text, size, font) {
+        doc.annotate(page, 7, JSON.stringify([x, y, x + w, y + h]), markupColor, 0, text, size, font);
     }
     // Note and signature: placed where the click was
     function placeAt(tool, page, x, y) {
         if (tool === "note")
-            textDialog.ask(Fili.tr("Note"), "", text => doc.annotate(page, 8, JSON.stringify([x, y]), markupColor, 0, text, 0));
+            textDialog.ask(Fili.tr("Note"), "", text => doc.annotate(page, 8, JSON.stringify([x, y]), markupColor, 0, text, 0, ""));
         else if (tool === "signature") {
             const sig = signature();
             if (sig === null)
@@ -769,7 +789,7 @@ ApplicationWindow {
             for (const q of stroke)
                 flat.push(x + q[0] * w, y + q[1] * h);
         }
-        doc.annotate(page, 3, JSON.stringify(flat), "#1c2a5a", 1.5, "", 0);
+        doc.annotate(page, 3, JSON.stringify(flat), "#1c2a5a", 1.5, "", 0, "");
     }
     function applyRedactions() {
         const n = doc.applyRedactions();

@@ -115,6 +115,7 @@ unsafe extern "C" {
         width: c_float,
         text: *const c_char,
         size: c_float,
+        font: *const c_char,
     ) -> c_int;
     fn ep_annots(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int, n: *mut c_int) -> *mut RawAnnot;
     fn ep_free_annots(v: *mut RawAnnot, n: c_int);
@@ -420,9 +421,11 @@ impl Mu {
         width: f32,
         text: &str,
         size: f32,
+        font: &str,
     ) -> Result<i32, String> {
         let d = self.doc(id)?;
         let t = c_string(text)?;
+        let f = c_string(font)?;
         let r = unsafe {
             ep_annot_add(
                 self.ctx,
@@ -436,6 +439,7 @@ impl Mu {
                 width,
                 t.as_ptr(),
                 size,
+                f.as_ptr(),
             )
         };
         self.check(r).map(|_| r)

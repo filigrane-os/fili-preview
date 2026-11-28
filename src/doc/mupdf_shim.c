@@ -613,10 +613,11 @@ static fz_rect pair_rect(const float *pts, int i)
  * - highlight, underline, strike, redact: rectangles, two corners each (n even);
  * - ink: strokes separated by a NaN point;
  * - square, circle, free text: the two corners of the box; line: its two ends; note: its corner.
- * `rgb` is the colour, `width` the line width, `text` the contents (free text, note), `size` its font size. Returns the
+ * `rgb` is the colour, `width` the line width, `text` the contents (free text, note), `size` its font size, `font` one of the
+ * base fonts a PDF reader has (Helv, TiRo, Cour; NULL or empty: Helv). Returns the
  * index of the new annotation on the page, -1 on failure. */
 int ep_annot_add(fz_context *ctx, fz_document *doc, int number, int kind, const float *pts, int n, const float *rgb,
-	float opacity, float width, const char *text, float size)
+	float opacity, float width, const char *text, float size, const char *font)
 {
 	pdf_page *page = NULL;
 	pdf_annot *annot = NULL;
@@ -685,7 +686,7 @@ int ep_annot_add(fz_context *ctx, fz_document *doc, int number, int kind, const 
 			break;
 		}
 		if (type == PDF_ANNOT_FREE_TEXT) {
-			pdf_set_annot_default_appearance(ctx, annot, "Helv", size > 0 ? size : 12, 3, rgb);
+			pdf_set_annot_default_appearance(ctx, annot, font && *font ? font : "Helv", size > 0 ? size : 12, 3, rgb);
 		} else if (type != PDF_ANNOT_REDACT) {
 			pdf_set_annot_color(ctx, annot, 3, rgb);
 		}

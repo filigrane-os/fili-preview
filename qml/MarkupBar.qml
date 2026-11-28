@@ -85,7 +85,8 @@ Rectangle {
         Item { width: FiliTheme.space3; height: 1 }
         // Operations of a picture: turn and flip at once, resize through a small dialog
         Row {
-            visible: bar.image
+            // Hidden while the Text tool shows its font and size: the bar stays on one line in a narrow window
+            visible: bar.image && bar.host.markupTool !== "text"
             spacing: FiliTheme.space1
             FiliIconButton { name: "reset"; tip: Fili.tr("Rotate Left"); hint: "Ctrl+L"; onClicked: bar.host.runAction("rotate-left") }
             FiliIconButton { name: "rotate-cw"; tip: Fili.tr("Rotate Right"); hint: "Ctrl+R"; onClicked: bar.host.runAction("rotate-right") }
@@ -94,10 +95,34 @@ Rectangle {
             FiliIconButton { name: "resize"; tip: Fili.tr("Resize…"); onClicked: bar.host.runAction("resize") }
         }
     }
-    // Colour and width, on the right
+    // Colour and width, on the right; the font and size of the text before them while the Text tool is chosen
     Row {
         anchors { right: parent.right; rightMargin: FiliTheme.margin; verticalCenter: parent.verticalCenter }
         spacing: FiliTheme.space1
+        Row {
+            visible: bar.host.markupTool === "text"
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: FiliTheme.space2
+            FiliSelect {
+                width: 150
+                anchors.verticalCenter: parent.verticalCenter
+                model: bar.image ? bar.host.imageFonts.map(f => ({ label: f, value: f })) : bar.host.pdfFonts
+                current: bar.image ? bar.host.imageFont : bar.host.pdfFont
+                placeholder: Fili.tr("Font")
+                onPicked: v => bar.image ? bar.host.imageFont = v : bar.host.pdfFont = v
+                Accessible.name: Fili.tr("Font")
+            }
+            FiliSelect {
+                width: 76
+                anchors.verticalCenter: parent.verticalCenter
+                model: bar.host.textSizes.map(n => ({ label: n + (bar.image ? " px" : " pt"), value: n }))
+                current: bar.image ? bar.host.imageTextSize : bar.host.pdfTextSize
+                placeholder: Fili.tr("Size")
+                onPicked: v => bar.image ? bar.host.imageTextSize = v : bar.host.pdfTextSize = v
+                Accessible.name: Fili.tr("Size")
+            }
+            Item { width: FiliTheme.space2; height: 1 }
+        }
         Repeater {
             model: bar.colors
             Rectangle {
