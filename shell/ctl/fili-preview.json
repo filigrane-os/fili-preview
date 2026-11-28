@@ -310,6 +310,22 @@
       "label": "Signature…"
     },
     {
+      "name": "markup-color",
+      "label": "Colour…"
+    },
+    {
+      "name": "align-left",
+      "label": "Align Left"
+    },
+    {
+      "name": "align-center",
+      "label": "Center"
+    },
+    {
+      "name": "align-right",
+      "label": "Align Right"
+    },
+    {
       "name": "export-image",
       "label": "Export Picture…"
     },

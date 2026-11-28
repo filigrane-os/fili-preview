@@ -614,10 +614,10 @@ static fz_rect pair_rect(const float *pts, int i)
  * - ink: strokes separated by a NaN point;
  * - square, circle, free text: the two corners of the box; line: its two ends; note: its corner.
  * `rgb` is the colour, `width` the line width, `text` the contents (free text, note), `size` its font size, `font` one of the
- * base fonts a PDF reader has (Helv, TiRo, Cour; NULL or empty: Helv). Returns the
+ * base fonts a PDF reader has (Helv, TiRo, Cour; NULL or empty: Helv), `align` its alignment (0 left, 1 centre, 2 right). Returns the
  * index of the new annotation on the page, -1 on failure. */
 int ep_annot_add(fz_context *ctx, fz_document *doc, int number, int kind, const float *pts, int n, const float *rgb,
-	float opacity, float width, const char *text, float size, const char *font)
+	float opacity, float width, const char *text, float size, const char *font, int align)
 {
 	pdf_page *page = NULL;
 	pdf_annot *annot = NULL;
@@ -687,6 +687,7 @@ int ep_annot_add(fz_context *ctx, fz_document *doc, int number, int kind, const 
 		}
 		if (type == PDF_ANNOT_FREE_TEXT) {
 			pdf_set_annot_default_appearance(ctx, annot, font && *font ? font : "Helv", size > 0 ? size : 12, 3, rgb);
+			pdf_set_annot_quadding(ctx, annot, align >= 0 && align <= 2 ? align : 0);
 		} else if (type != PDF_ANNOT_REDACT) {
 			pdf_set_annot_color(ctx, annot, 3, rgb);
 		}
@@ -724,6 +725,7 @@ typedef struct {
 	char font[32];
 	float size;
 	float rgb[3];
+	int align;
 } ep_annot;
 
 /* Annotations of a page (type is MuPDF's enum pdf_annot_type), for the sidebar and to remove one */
@@ -748,11 +750,12 @@ ep_annot *ep_annots(fz_context *ctx, fz_document *doc, int number, int *n)
 			int i = 0;
 			for (pdf_annot *a = pdf_first_annot(ctx, page); a; a = pdf_next_annot(ctx, a), i++) {
 				fz_rect r = pdf_bound_annot(ctx, a);
-				v[i] = (ep_annot){pdf_annot_type(ctx, a), r.x0, r.y0, r.x1, r.y1, dup(pdf_annot_contents(ctx, a)), {0}, 0, {0, 0, 0}};
+				v[i] = (ep_annot){pdf_annot_type(ctx, a), r.x0, r.y0, r.x1, r.y1, dup(pdf_annot_contents(ctx, a)), {0}, 0, {0, 0, 0}, 0};
 				if (v[i].type == PDF_ANNOT_FREE_TEXT) {
 					float c[4] = {0, 0, 0, 0};
 					int n = 0;
 					pdf_annot_default_appearance_unmapped(ctx, a, v[i].font, sizeof v[i].font, &v[i].size, &n, c);
+					v[i].align = pdf_annot_quadding(ctx, a);
 					if (n == 1)
 						v[i].rgb[0] = v[i].rgb[1] = v[i].rgb[2] = c[0];
 					else if (n == 3)

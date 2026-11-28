@@ -333,8 +333,9 @@ pub mod qobject {
             width: f64,
             text: &QString,
             size: f64,
-            // Text: Helv, TiRo or Cour (the base fonts of PDF: Helvetica, Times, Courier)
+            // Text: Helv, TiRo or Cour (the base fonts of PDF: Helvetica, Times, Courier), aligned 0 left, 1 centre, 2 right
             font: &QString,
+            align: i32,
         ) -> bool;
         // Highlight, underline, strike out or redact the selected text; the number of pages marked
         #[qinvokable]
@@ -1523,6 +1524,7 @@ impl qobject::EpDocument {
         text: &QString,
         size: f64,
         font: &QString,
+        align: i32,
     ) -> bool {
         // null separates two strokes of ink: NaN for the shim
         let pts: Vec<f32> = serde_json::from_str::<Vec<Option<f64>>>(&points.to_string())
@@ -1538,7 +1540,7 @@ impl qobject::EpDocument {
         let font = if ["Helv", "TiRo", "Cour"].contains(&font.as_str()) { font } else { "Helv".to_string() };
         let opacity = if kind == 0 { 0.5 } else { 1.0 };
         let r = self.as_mut().page_op("Markup", move |mu, id| {
-            mu.add_annot(id, page, kind, &pts, rgb, opacity, width as f32, &text, size as f32, &font).map(|_| ())
+            mu.add_annot(id, page, kind, &pts, rgb, opacity, width as f32, &text, size as f32, &font, align).map(|_| ())
         });
         self.as_mut().rust_mut().annot_rev += 1;
         self.as_mut().changed();
@@ -1557,7 +1559,7 @@ impl qobject::EpDocument {
         let r = self.as_mut().page_op("Markup", move |mu, id| {
             marks
                 .iter()
-                .try_for_each(|(page, pts)| mu.add_annot(id, *page, kind, pts, rgb, opacity, 1.0, "", 0.0, "").map(|_| ()))
+                .try_for_each(|(page, pts)| mu.add_annot(id, *page, kind, pts, rgb, opacity, 1.0, "", 0.0, "", 0).map(|_| ()))
         });
         self.as_mut().rust_mut().annot_rev += 1;
         self.as_mut().changed();
@@ -1603,7 +1605,7 @@ impl qobject::EpDocument {
             .iter()
             .enumerate()
             .map(|(i, a)| {
-                json!({ "index": i, "type": a.kind, "r": a.rect, "contents": a.contents, "font": a.font, "size": a.size, "color": hex(a.rgb) })
+                json!({ "index": i, "type": a.kind, "r": a.rect, "contents": a.contents, "font": a.font, "size": a.size, "color": hex(a.rgb), "align": a.align })
             })
             .collect();
         QString::from(&serde_json::to_string(&v).unwrap())

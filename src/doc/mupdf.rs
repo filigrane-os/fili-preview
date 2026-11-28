@@ -50,6 +50,7 @@ struct RawAnnot {
     font: [c_char; 32],
     size: c_float,
     rgb: [c_float; 3],
+    align: c_int,
 }
 
 #[repr(C)]
@@ -119,6 +120,7 @@ unsafe extern "C" {
         text: *const c_char,
         size: c_float,
         font: *const c_char,
+        align: c_int,
     ) -> c_int;
     fn ep_annots(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int, n: *mut c_int) -> *mut RawAnnot;
     fn ep_free_annots(v: *mut RawAnnot, n: c_int);
@@ -196,6 +198,8 @@ pub struct Annot {
     pub font: String,
     pub size: f32,
     pub rgb: [f32; 3],
+    // 0 left, 1 centre, 2 right
+    pub align: i32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -429,6 +433,7 @@ impl Mu {
         text: &str,
         size: f32,
         font: &str,
+        align: i32,
     ) -> Result<i32, String> {
         let d = self.doc(id)?;
         let t = c_string(text)?;
@@ -447,6 +452,7 @@ impl Mu {
                 t.as_ptr(),
                 size,
                 f.as_ptr(),
+                align,
             )
         };
         self.check(r).map(|_| r)
@@ -469,6 +475,7 @@ impl Mu {
                 font: text_of(r.font.as_ptr()),
                 size: r.size,
                 rgb: r.rgb,
+                align: r.align,
             })
             .collect();
         unsafe { ep_free_annots(p, n) };

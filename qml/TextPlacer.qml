@@ -15,6 +15,8 @@ Item {
     property int weight: Font.Normal
     property color color: "#000000"
     property point at: Qt.point(0, 0)
+    // 0 left, 1 centre, 2 right: the lines inside the block
+    property int align: 0
     readonly property bool active: edit.visible
     // Space between the edge of the box and the text, in units of the document (MuPDF's free text keeps a small margin)
     property real pad: 1
@@ -69,6 +71,7 @@ Item {
         x: (t.at.x + t.pad) * t.zoom
         y: (t.at.y + t.pad) * t.zoom
         textFormat: TextEdit.PlainText
+        horizontalAlignment: [TextEdit.AlignLeft, TextEdit.AlignHCenter, TextEdit.AlignRight][t.align] ?? TextEdit.AlignLeft
         wrapMode: TextEdit.NoWrap
         font.family: t.family
         font.weight: t.weight

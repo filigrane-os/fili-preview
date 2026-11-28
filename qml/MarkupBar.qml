@@ -55,8 +55,9 @@ Rectangle {
     readonly property real avail: width - 2 * FiliTheme.margin + FiliTheme.space1
     readonly property real opsWidth: 5 * 28 + 4 * FiliTheme.space1 + FiliTheme.space3
     readonly property real moreWidth: 28 + FiliTheme.space1
+    readonly property real alignWidth: 3 * 28 + 2 * FiliTheme.space1
     function rightWidth(compact, narrowFont) {
-        const text = textTool ? (narrowFont ? 110 : 150) + FiliTheme.space2 + 76 + 2 * FiliTheme.space2 : 0;
+        const text = textTool ? (narrowFont ? 110 : 150) + FiliTheme.space2 + 76 + FiliTheme.space2 + alignWidth + 2 * FiliTheme.space2 : 0;
         const colors = compact ? 24 : colorsList.length * 20 + (colorsList.length - 1) * FiliTheme.space1;
         const widths = compact ? 28 : widthsList.length * 28 + (widthsList.length - 1) * FiliTheme.space1;
         return text + colors + FiliTheme.space3 + widths;
@@ -97,6 +98,14 @@ Rectangle {
         { id: "flip-vertical", icon: "flip-vertical", tip: Fili.tr("Flip Vertical") },
         { id: "resize", icon: "resize", tip: Fili.tr("Resize…") }
     ]
+    // The colours in a small window, under the folded swatch (or at the right of the bar): also from the menu, Colour…
+    function openColors() {
+        const anchor = colorAnchor.visible ? colorAnchor : bar;
+        const p = anchor.mapToItem(colorPopup.parent, anchor.width, anchor.height + 4);
+        colorPopup.x = Math.max(FiliTheme.space1, Math.min(p.x - (colorAnchor.visible ? colorPopup.width : FiliTheme.margin + colorPopup.width), colorPopup.parent.width - colorPopup.width - FiliTheme.space1));
+        colorPopup.y = p.y;
+        colorPopup.visible = true;
+    }
     function backToText() {
         if (host.textEditor)
             host.textEditor.refocus();
@@ -171,7 +180,7 @@ Rectangle {
     }
     FiliMenu {
         id: overflow
-        parent: bar.host.contentItem
+        parent: bar.host.layer
         onActivated: id => {
             if (id.startsWith("tool:"))
                 bar.host.markupTool = id.substring(5);
@@ -212,9 +221,29 @@ Rectangle {
                 }
                 Accessible.name: Fili.tr("Size")
             }
+            // Alignment of the lines of the block
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: FiliTheme.space1
+                Repeater {
+                    model: [{ icon: "align-left", tip: Fili.tr("Align Left") }, { icon: "align-center", tip: Fili.tr("Center") }, { icon: "align-right", tip: Fili.tr("Align Right") }]
+                    FiliIconButton {
+                        required property var modelData
+                        required property int index
+                        name: modelData.icon
+                        tip: modelData.tip
+                        toggled: bar.host.textAlign === index
+                        onClicked: {
+                            bar.host.textAlign = index;
+                            bar.backToText();
+                        }
+                    }
+                }
+            }
             Item { width: FiliTheme.space2; height: 1 }
         }
         // Colours: all of them, or the current one that opens them
+        Item { id: colorAnchor; visible: bar.compact; width: 0; height: 24; anchors.verticalCenter: parent.verticalCenter }
         Repeater {
             model: bar.compact ? [bar.host.markupColor] : bar.colorsList
             Rectangle {
@@ -231,10 +260,7 @@ Rectangle {
                     anchors.fill: parent
                     onClicked: {
                         if (bar.compact) {
-                            const p = swatch.mapToItem(palette.parent, swatch.width, swatch.height + 4);
-                            palette.x = Math.max(FiliTheme.space1, p.x - palette.width);
-                            palette.y = p.y;
-                            palette.visible = true;
+                            bar.openColors();
                             return;
                         }
                         bar.host.markupColor = swatch.modelData;
@@ -283,25 +309,25 @@ Rectangle {
     }
     // The colours of a folded bar, under its swatch; a click outside closes them
     MouseArea {
-        parent: bar.host.contentItem
+        parent: bar.host.layer
         anchors.fill: parent
         z: 299
-        visible: palette.visible
-        onClicked: palette.visible = false
+        visible: colorPopup.visible
+        onClicked: colorPopup.visible = false
     }
     Rectangle {
-        id: palette
-        parent: bar.host.contentItem
+        id: colorPopup
+        parent: bar.host.layer
         visible: false
         z: 300
-        width: paletteRow.width + 2 * FiliTheme.space2
-        height: paletteRow.height + 2 * FiliTheme.space2
+        width: colorPopupRow.width + 2 * FiliTheme.space2
+        height: colorPopupRow.height + 2 * FiliTheme.space2
         radius: FiliTheme.radiusControl
         color: FiliTheme.surface
         border.width: FiliTheme.borderWidth
         border.color: FiliTheme.border
         Row {
-            id: paletteRow
+            id: colorPopupRow
             anchors.centerIn: parent
             spacing: FiliTheme.space1
             Repeater {
@@ -319,7 +345,7 @@ Rectangle {
                         anchors.fill: parent
                         onClicked: {
                             bar.host.markupColor = pick.modelData;
-                            palette.visible = false;
+                            colorPopup.visible = false;
                             bar.backToText();
                         }
                     }

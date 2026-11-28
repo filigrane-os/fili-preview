@@ -299,6 +299,22 @@
           "keys": "Ctrl+Shift+A"
         },
         {
+          "label": "Colour…",
+          "exec": "fili-preview ctl --pid %pid action markup-color"
+        },
+        {
+          "label": "Align Left",
+          "exec": "fili-preview ctl --pid %pid action align-left"
+        },
+        {
+          "label": "Center",
+          "exec": "fili-preview ctl --pid %pid action align-center"
+        },
+        {
+          "label": "Align Right",
+          "exec": "fili-preview ctl --pid %pid action align-right"
+        },
+        {
           "sep": true
         },
         {

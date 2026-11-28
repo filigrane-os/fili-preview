@@ -25,6 +25,7 @@ Item {
             m.host.imageFont = k.family || "Jost";
             m.host.imageTextSize = k.size;
             m.host.markupColor = k.color;
+            m.host.textAlign = k.align || 0;
             m.host.view.marks = m.marks.filter((_, j) => j !== i);
             placer.startWith(Qt.point(k.pts[0].x, k.pts[0].y), k.text);
         } else
@@ -44,9 +45,10 @@ Item {
         size: m.host.imageTextSize
         color: m.host.markupColor
         family: m.host.imageFont
+        align: m.host.textAlign
         weight: Font.DemiBold
         pad: 0
-        onCommitted: (text, w, h) => m.host.addImageMark({ kind: "text", pts: [{ x: at.x, y: at.y }], text: text, color: m.host.markupColor, width: m.host.markupWidth, size: size, family: family, w: w, h: h, line: h / Math.max(1, text.split("\n").length) })
+        onCommitted: (text, w, h) => m.host.addImageMark({ kind: "text", pts: [{ x: at.x, y: at.y }], text: text, color: m.host.markupColor, width: m.host.markupWidth, size: size, family: family, align: align, w: w, h: h, line: h / Math.max(1, text.split("\n").length) })
     }
     onMarksChanged: canvas.requestPaint()
     onZoomChanged: canvas.requestPaint()
@@ -98,10 +100,14 @@ Item {
             c.strokeStyle = k.color === "#ffffff" ? "#1c222b" : "#ffffff";
             // One line after the other, at the line height the text had while it was typed
             const step = (k.line || k.size * 1.45) * z;
+            // Aligned inside the width the block had while it was typed
+            const al = k.align || 0, x = (a.x + (al === 1 ? (k.w || 0) / 2 : al === 2 ? (k.w || 0) : 0)) * z;
+            c.textAlign = ["left", "center", "right"][al];
             k.text.split("\n").forEach((l, i) => {
-                c.strokeText(l, a.x * z, a.y * z + i * step);
-                c.fillText(l, a.x * z, a.y * z + i * step);
+                c.strokeText(l, x, a.y * z + i * step);
+                c.fillText(l, x, a.y * z + i * step);
             });
+            c.textAlign = "start";
         } else if (k.kind === "steps") {
             const r = (k.width * 2 + 10) * z;
             c.arc(a.x * z, a.y * z, r, 0, 2 * Math.PI);
