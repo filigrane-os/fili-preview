@@ -2042,7 +2042,7 @@ ApplicationWindow {
         property var result: null
         // Size of the file in MB, and the usual limits under it (mail services, forms, uploads)
         property real fileMb: 0
-        readonly property var presets: [1, 2, 5, 10, 25].filter(m => m < fileMb)
+        readonly property var presets: [1, 2, 5, 10, 25, 50, 100].filter(m => m < fileMb)
         readonly property bool busy: run >= 0 && result === null
         readonly property real megabytes: parseFloat(targetField.text.replace(",", "."))
         confirmEnabled: result !== null && result.ok && !result.already
@@ -2098,22 +2098,45 @@ ApplicationWindow {
             }
             Text { anchors.verticalCenter: parent.verticalCenter; text: Fili.tr("MB"); font.family: FiliTheme.font; font.pixelSize: FiliTheme.size; color: FiliTheme.textSecondary }
         }
-        // The usual limits: a click fills the field and computes
-        Flow {
+        // The usual limits as the notches of a slider (the field above stays for an exact size): moving it fills the field,
+        // letting it go computes
+        Item {
             width: parent ? parent.width : 380
-            visible: reduceDialog.presets.length > 0
-            spacing: FiliTheme.space1
+            height: presetSlider.height + FiliTheme.space1 + FiliTheme.sizeSmall + 4
+            visible: reduceDialog.presets.length > 1
+            readonly property int last: reduceDialog.presets.length - 1
+            FiliSlider {
+                id: presetSlider
+                width: parent.width
+                steps: parent.last
+                // The notch of the size in the field (the nearest one under it)
+                value: {
+                    const p = reduceDialog.presets;
+                    let i = 0;
+                    while (i < p.length - 1 && p[i + 1] <= reduceDialog.megabytes)
+                        i++;
+                    return parent.last > 0 ? i / parent.last : 0;
+                }
+                onMoved: v => {
+                    targetField.text = String(reduceDialog.presets[Math.round(v * parent.last)]);
+                    reduceTimer.restart();
+                }
+                onReleased: {
+                    reduceTimer.stop();
+                    reduceDialog.compute();
+                }
+            }
             Repeater {
                 model: reduceDialog.presets
-                FiliButton {
+                Text {
+                    required property int index
                     required property int modelData
-                    label: Fili.tr("%1 MB").replace("%1", modelData)
-                    primary: reduceDialog.megabytes === modelData
-                    onClicked: {
-                        targetField.text = String(modelData);
-                        reduceTimer.stop();
-                        reduceDialog.compute();
-                    }
+                    y: presetSlider.height + FiliTheme.space1
+                    x: Math.max(0, Math.min(presetSlider.width - width, index / Math.max(1, reduceDialog.presets.length - 1) * presetSlider.width - width / 2))
+                    text: modelData
+                    font.family: FiliTheme.font
+                    font.pixelSize: FiliTheme.sizeSmall
+                    color: reduceDialog.megabytes === modelData ? FiliTheme.text : FiliTheme.textSecondary
                 }
             }
         }
