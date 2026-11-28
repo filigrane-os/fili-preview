@@ -4,6 +4,9 @@
 - `fili-preview ctl [--pid PID] action NAME` runs a command of its menu (`ctl actions` lists them with whether they are possible now).
 - Reading without the mouse: `ctl open FILE` (a new tab), `ctl page N`, `ctl zoom fit-width|fit-page|actual|PERCENT`, `ctl search TEXT`,
   `ctl text FROM TO` (the text of pages FROM..TO, 1-based, of the current tab: summarise, translate or extract a table from it), `ctl state`.
+- A copy of a PDF or picture under a size (a mail limit): `fili-preview --reduce MB FILE [DEST]` (no window; default DEST
+  "FILE (reduced).EXT" next to it, registered with `fili-tx`; exit code 1 when even the smallest copy is bigger, the copy is
+  still written). In the window: `ctl action reduce` opens the dialog.
 - The context (Mod+Y) gives the file (`location`), the page on screen and the text the user selected (`selection`).
 - Never save, delete pages, export over a file or print on your own: those are decisions of the user. A file changes through
   `fili-tx` (`fili-tx undo` reverts it); a copy goes next to the original, never over it.

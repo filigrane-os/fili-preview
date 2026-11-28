@@ -113,6 +113,10 @@
       "label": "Export without Metadata…"
     },
     {
+      "name": "reduce",
+      "label": "Reduce File Size…"
+    },
+    {
       "name": "reveal",
       "label": "Show in Casier"
     },

@@ -322,6 +322,7 @@ ApplicationWindow {
         "print": { on: () => win.view !== null && !win.view.textual, run: () => win.printDoc() },
         "export-pdf": { on: () => win.view !== null && !win.view.textual, run: () => win.exportAs("pdf") },
         "export-clean": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => win.exportAs("clean") },
+        "reduce": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => reduceDialog.ask() },
         "reveal": { on: () => win.doc !== null, run: () => Fili.reveal(win.doc.path) },
         "copy": { on: () => win.doc !== null, run: () => win.copy() },
         "select-all": { on: () => win.doc !== null, run: () => win.selectAll() },
@@ -599,11 +600,11 @@ ApplicationWindow {
         exportKind = kind;
         const base = doc.path.replace(/\.[^./]*$/, "");
         const pdf = kind === "pdf" || kind === "extract" || kind === "save-as";
-        const ext = pdf ? "pdf" : kind === "image" ? "png" : doc.path.split(".").pop();
+        const ext = pdf ? "pdf" : kind === "image" ? "png" : kind === "reduced" ? reduceDialog.result.ext : doc.path.split(".").pop();
         const pages = targetPages();
-        exportDialog.title = ({ pdf: Fili.tr("Export as PDF"), clean: Fili.tr("Export without Metadata"), extract: Fili.tr("Extract Pages"), "save-as": Fili.tr("Save As"), image: Fili.tr("Export Picture") })[kind];
+        exportDialog.title = ({ pdf: Fili.tr("Export as PDF"), clean: Fili.tr("Export without Metadata"), extract: Fili.tr("Extract Pages"), "save-as": Fili.tr("Save As"), image: Fili.tr("Export Picture"), reduced: Fili.tr("Reduce File Size") })[kind];
         exportDialog.nameFilters = pdf ? ["PDF (*.pdf)"] : kind === "image" ? ["PNG (*.png)", "JPEG (*.jpg *.jpeg)", "WebP (*.webp)", "TIFF (*.tif *.tiff)", "PDF (*.pdf)"] : [ext.toUpperCase() + " (*." + ext + ")"];
-        const suffix = kind === "clean" ? " " + Fili.tr("(clean)") : kind === "image" ? " " + Fili.tr("(marked up)") : kind === "extract" ? " " + Fili.tr("(pages %1)").replace("%1", pages.map(p => p + 1).join(", ")) : kind === "save-as" ? " " + Fili.tr("(copy)") : "";
+        const suffix = kind === "clean" ? " " + Fili.tr("(clean)") : kind === "reduced" ? " " + Fili.tr("(reduced)") : kind === "image" ? " " + Fili.tr("(marked up)") : kind === "extract" ? " " + Fili.tr("(pages %1)").replace("%1", pages.map(p => p + 1).join(", ")) : kind === "save-as" ? " " + Fili.tr("(copy)") : "";
         exportDialog.selectedFile = Fili.url(base + suffix + "." + ext);
         exportDialog.open();
     }
@@ -1003,7 +1004,7 @@ ApplicationWindow {
     property var recentFiles: JSON.parse(Fili.recents())
     onTabsChanged: if (tabs.length === 0) recentFiles = JSON.parse(Fili.recents())
 
-    // Everything that is drawn, in one item: `ctl grab` takes a picture of it
+    // Everything that is drawn, dialogs included, in one item: `ctl grab` takes a picture of it
     Item {
         id: frame
         anchors.fill: parent
@@ -1877,14 +1878,14 @@ ApplicationWindow {
         }
         FiliAboutCard {
             id: aboutCard
-            parent: win.contentItem
+            parent: frame
             appName: "Épreuve"
             tagline: Fili.tr("Reads, checks and marks up documents and pictures")
             iconSource: "qrc:/qt/qml/Fili/Epreuve/icons/fili-preview.svg"
         }
         FiliShortcutsCard {
             id: shortcutsCard
-            parent: win.contentItem
+            parent: frame
             groups: [
                 { title: Fili.tr("Documents"), rows: [["Ctrl+O", Fili.tr("Open…")], ["Ctrl+Shift+V", Fili.tr("New from Clipboard")], ["Ctrl+P", Fili.tr("Print…")], ["Ctrl+W", Fili.tr("Close Tab")], ["Ctrl+Shift+R", Fili.tr("Reload")], ["Ctrl+S", Fili.tr("Save")]] },
                 { title: Fili.tr("Reading"), rows: [["Space / PgDown", Fili.tr("Next screen")], ["Home / End", Fili.tr("First / last page")], ["Ctrl+Alt+G", Fili.tr("Go to Page…")], ["Ctrl+D", Fili.tr("Bookmark This Page")], ["← / →", Fili.tr("Previous / next picture")], ["F5", Fili.tr("Slideshow")]] },
@@ -1895,7 +1896,7 @@ ApplicationWindow {
         // The password of a protected document
         FiliDialog {
             id: passwordDialog
-            parent: win.contentItem
+            parent: frame
             title: Fili.tr("Password")
             confirmLabel: Fili.tr("Unlock")
             cardWidth: 360
@@ -1932,7 +1933,7 @@ ApplicationWindow {
         // A text to place (Text, Note of the Markup bar): `then(text)` when confirmed
     FiliDialog {
         id: textDialog
-        parent: win.contentItem
+        parent: frame
         confirmLabel: Fili.tr("Place")
         cardWidth: 400
         confirmEnabled: textField.text.trim() !== ""
@@ -1955,7 +1956,7 @@ ApplicationWindow {
     // The signature, drawn once with the mouse or a pen (kept in the state folder of Épreuve, never in a file you share)
     FiliDialog {
         id: signatureDialog
-        parent: win.contentItem
+        parent: frame
         title: Fili.tr("Signature")
         confirmLabel: Fili.tr("Keep")
         cardWidth: 460
@@ -2028,10 +2029,101 @@ ApplicationWindow {
         }
         actions: FiliButton { label: Fili.tr("Clear"); onClicked: { pad.strokes = []; pad.requestPaint(); } }
     }
+    // Reduce File Size: a copy under a size in MB (the limit of a mail, of a form), computed while the dialog is open and its
+    // size shown before anything is written; Save As… then keeps it as a new file
+    FiliDialog {
+        id: reduceDialog
+        parent: frame
+        title: Fili.tr("Reduce File Size")
+        confirmLabel: Fili.tr("Save As…")
+        cardWidth: 420
+        // The run waited for (EpDocument.reduce), and the answer of the last one
+        property int run: -1
+        property var result: null
+        readonly property bool busy: run >= 0 && result === null
+        readonly property real megabytes: parseFloat(targetField.text.replace(",", "."))
+        confirmEnabled: result !== null && result.ok && !result.already
+        function ask() {
+            const size = JSON.parse(Fili.fileInfo(win.doc.path)).size / 1e6;
+            const kept = parseFloat(Fili.uiState("reduce-mb"));
+            // The last target, or half of the file
+            const mb = kept > 0 && kept < size ? kept : Number((size / 2).toPrecision(2));
+            targetField.text = String(mb);
+            open();
+            targetField.forceActiveFocus();
+            compute();
+        }
+        function compute() {
+            if (!(megabytes > 0))
+                return;
+            result = null;
+            run = win.doc.reduce(megabytes);
+        }
+        onAccepted: {
+            Fili.setUiState("reduce-mb", String(megabytes));
+            win.exportAs("reduced");
+        }
+        onRejected: run = -1
+        Connections {
+            target: win.doc
+            function onReduced(run, json) {
+                if (run === reduceDialog.run)
+                    reduceDialog.result = JSON.parse(json);
+            }
+        }
+        Timer {
+            id: reduceTimer
+            interval: 600
+            onTriggered: reduceDialog.compute()
+        }
+        Row {
+            spacing: FiliTheme.space2
+            Text { anchors.verticalCenter: parent.verticalCenter; text: Fili.tr("Under"); font.family: FiliTheme.font; font.pixelSize: FiliTheme.size; color: FiliTheme.text }
+            FiliTextField {
+                id: targetField
+                width: 96
+                placeholder: "MB"
+                onTextEdited: reduceTimer.restart()
+                onAccepted: {
+                    reduceTimer.stop();
+                    if (reduceDialog.confirmEnabled)
+                        reduceDialog.accept();
+                    else
+                        reduceDialog.compute();
+                }
+            }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: Fili.tr("MB"); font.family: FiliTheme.font; font.pixelSize: FiliTheme.size; color: FiliTheme.textSecondary }
+        }
+        // What the copy will weigh, or why not
+        Text {
+            width: parent ? parent.width : 380
+            wrapMode: Text.Wrap
+            font.family: FiliTheme.font
+            font.pixelSize: FiliTheme.size
+            readonly property var r: reduceDialog.result
+            color: r && (!r.ok || !r.reached) ? FiliTheme.danger : FiliTheme.textSecondary
+            text: reduceDialog.busy ? Fili.tr("Computing the smallest copy…")
+                : !r ? ""
+                : !r.ok ? r.error
+                : r.already ? Fili.tr("%1 is already under that size (%2).").replace("%1", win.doc ? win.doc.title : "").replace("%2", r.original_text)
+                : (r.reached ? Fili.tr("The copy will weigh %1 instead of %2.") : Fili.tr("The smallest copy weighs %1 (%2 now): not under the size asked.")).replace("%1", r.size_text).replace("%2", r.original_text)
+        }
+        Text {
+            width: parent ? parent.width : 380
+            visible: text !== ""
+            wrapMode: Text.Wrap
+            font.family: FiliTheme.font
+            font.pixelSize: FiliTheme.sizeSmall
+            color: FiliTheme.textSecondary
+            text: reduceDialog.result && reduceDialog.result.ok && !reduceDialog.result.already
+                ? reduceDialog.result.detail.charAt(0).toUpperCase() + reduceDialog.result.detail.slice(1)
+                : ""
+        }
+    }
     // New size of a picture, its proportions kept
     FiliDialog {
         id: resizeDialog
-        parent: win.contentItem
+        parent: frame
         title: Fili.tr("Resize")
         confirmLabel: Fili.tr("Resize")
         cardWidth: 340
@@ -2057,7 +2149,7 @@ ApplicationWindow {
     // Closing a document with edits: save them or not
         FiliDialog {
             id: unsavedDialog
-            parent: win.contentItem
+            parent: frame
             title: Fili.tr("Unsaved changes")
             confirmLabel: Fili.tr("Save")
             cardWidth: 420
@@ -2126,7 +2218,7 @@ ApplicationWindow {
             onAccepted: {
                 const path = decodeURIComponent(String(selectedFile).replace(/^file:\/\//, ""));
                 const k = win.exportKind;
-                const err = k === "pdf" ? win.doc.exportPdf(path) : k === "clean" ? win.doc.exportClean(path) : k === "extract" ? win.doc.extractPages(JSON.stringify(win.targetPages()), path) : win.doc.saveAs(path);
+                const err = k === "pdf" ? win.doc.exportPdf(path) : k === "clean" ? win.doc.exportClean(path) : k === "reduced" ? win.doc.keepReduced(reduceDialog.result.path, path) : k === "extract" ? win.doc.extractPages(JSON.stringify(win.targetPages()), path) : win.doc.saveAs(path);
                 const done = k === "save-as" ? Fili.tr("Saved as %1") : Fili.tr("Exported: %1");
                 win.notify(err === "" ? done.replace("%1", path.split("/").pop()) : err, err !== "");
             }

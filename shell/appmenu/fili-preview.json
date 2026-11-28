@@ -94,6 +94,10 @@
           "exec": "fili-preview ctl --pid %pid action export-clean"
         },
         {
+          "label": "Reduce File Size…",
+          "exec": "fili-preview ctl --pid %pid action reduce"
+        },
+        {
           "label": "Export Picture…",
           "exec": "fili-preview ctl --pid %pid action export-image"
         },

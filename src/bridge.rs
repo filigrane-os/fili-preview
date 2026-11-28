@@ -372,6 +372,16 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "saveImage"]
         fn save_image(self: Pin<&mut EpDocument>, composed: &QString, dest: &QString) -> QString;
+        // Reduce File Size: a copy under `megabytes` computed away from the window; the number of this run, its result comes by
+        // `reduced(run, json)`, JSON {ok, error, path, size, original, reached, detail, ext, already}
+        #[qinvokable]
+        fn reduce(self: Pin<&mut EpDocument>, megabytes: f64) -> i32;
+        #[qsignal]
+        fn reduced(self: Pin<&mut EpDocument>, run: i32, json: &QString);
+        // Keeps a result of `reduce` at `dest` (a new file, registered with fili-tx); "" or the error
+        #[qinvokable]
+        #[cxx_name = "keepReduced"]
+        fn keep_reduced(self: &EpDocument, path: &QString, dest: &QString) -> QString;
         // The text of pages `from..=to` (0-based), for the assistant and Copy
         #[qinvokable]
         #[cxx_name = "pageText"]
@@ -452,6 +462,11 @@ pub fn state_dir() -> PathBuf {
 /// The folder of Épreuve's own state: recent files, last pages, signatures, temporary exports
 pub fn app_state_dir() -> PathBuf {
     state_dir().join("fili-preview")
+}
+
+/// Where the steps of Reduce File Size are written (one folder per window, emptied at each new reduction)
+fn reduce_dir() -> PathBuf {
+    app_state_dir().join("reduce").join(std::process::id().to_string())
 }
 
 fn ui_file() -> PathBuf {
@@ -890,6 +905,8 @@ pub struct EpDocumentRust {
     // Copies of a picture after each operation, and how many of them are applied (Undo goes back one)
     img_steps: Vec<PathBuf>,
     img_at: usize,
+    // Counts the reductions asked (Reduce File Size): an older one still running stops
+    reduce_gen: Arc<AtomicU64>,
 }
 
 impl Drop for EpDocumentRust {
@@ -1332,6 +1349,77 @@ impl qobject::EpDocument {
             "paged" if opened && pdf => engine::call(move |mu| mu.save_pdf(id, &dest, false, true)),
             "image" => crate::imageops::strip_metadata(Path::new(&self.display.to_string()), Path::new(&dest)),
             _ => Err(i18n::tr("Only a PDF or a picture can be exported without metadata").to_string()),
+        };
+        QString::from(&r.err().unwrap_or_default())
+    }
+
+    pub fn reduce(mut self: Pin<&mut Self>, megabytes: f64) -> i32 {
+        let run = self.reduce_gen.fetch_add(1, Ordering::Relaxed) + 1;
+        let generation = self.reduce_gen.clone();
+        let target = (megabytes.max(0.01) * 1e6) as u64;
+        let (id, pdf, opened) = (self.doc_id as u32, self.pdf, self.opened);
+        let image = self.kind.to_string() == "image";
+        let source = PathBuf::from(if image { self.display.to_string() } else { self.path.to_string() });
+        let original = std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0);
+        // One folder per run, the older ones removed
+        let base = reduce_dir();
+        if let Ok(read) = std::fs::read_dir(&base) {
+            for e in read.flatten() {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+        let dir = base.join(run.to_string());
+        let qt = self.as_mut().qt_thread();
+        let answer = move |o: Result<crate::reduce::Outcome, String>| {
+            let json = match o {
+                Ok(o) => json!({ "ok": true, "path": o.path.display().to_string(), "size": o.size,
+                    "size_text": crate::reduce::megabytes(o.size), "original": original,
+                    "original_text": crate::reduce::megabytes(original), "reached": o.reached, "detail": o.detail,
+                    "ext": o.ext, "already": false }),
+                Err(e) => json!({ "ok": false, "error": e }),
+            };
+            let _ = qt.queue(move |mut d| d.as_mut().reduced(run as i32, &QString::from(&json.to_string())));
+        };
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            answer(Err(e.to_string()));
+            return run as i32;
+        }
+        if !(image || (opened && pdf)) {
+            answer(Err(i18n::tr("Only a PDF or a picture can be reduced").to_string()));
+            return run as i32;
+        }
+        if original > 0 && original <= target && !self.dirty {
+            let qt = self.as_mut().qt_thread();
+            let json = json!({ "ok": true, "already": true, "original": original,
+                "original_text": crate::reduce::megabytes(original), "reached": true });
+            let _ = qt.queue(move |mut d| d.as_mut().reduced(run as i32, &QString::from(&json.to_string())));
+            return run as i32;
+        }
+        let go_on = move || generation.load(Ordering::Relaxed) == run;
+        if image {
+            std::thread::spawn(move || answer(crate::reduce::picture(&source, target, &dir, &go_on)));
+        } else {
+            // The PDF as it is now (edits included) written by the worker, then reduced by a context of its own
+            let plain = dir.join("source.pdf");
+            let p = plain.display().to_string();
+            engine::spawn(Priority::Urgent, move |mu| {
+                let r = mu.save_plain(id, &p);
+                std::thread::spawn(move || {
+                    let r = r.and_then(|()| crate::reduce::pdf(&plain, target, &dir, &go_on));
+                    let _ = std::fs::remove_file(&plain);
+                    answer(r)
+                });
+            });
+        }
+        run as i32
+    }
+
+    pub fn keep_reduced(&self, path: &QString, dest: &QString) -> QString {
+        let (src, dest) = (PathBuf::from(path.to_string()), PathBuf::from(dest.to_string()));
+        let r = if !src.starts_with(reduce_dir()) {
+            Err("not a reduced copy".to_string())
+        } else {
+            std::fs::copy(&src, &dest).map(|_| crate::save::made(&dest)).map_err(|e| e.to_string())
         };
         QString::from(&r.err().unwrap_or_default())
     }

@@ -14,6 +14,10 @@ pictures (PNG, JPEG, animated GIF and WebP, TIFF, AVIF, HEIC, JPEG XL, SVG…), 
 - **Live reload**: a file rewritten on disk (a LaTeX build, a scan, a script) reloads in place, page and zoom kept.
 - **Inspector** (Ctrl+I): what a file says about whoever made it (GPS position of a photo, author, camera serial number,
   software), and *Export without Metadata*.
+- **Reduce File Size** (File menu): a copy of a PDF or picture under the size you give (the limit of a mail, of a form), its
+  size shown before anything is written. A PDF loses unused objects first, then its pictures go to fewer dots per inch and
+  JPEG, its fonts are subset; a picture becomes a lighter JPEG, then smaller. Without a window:
+  `fili-preview --reduce MB FILE [DEST]`.
 - **Markup**: highlight, underline, strike out, pen, shapes, arrows, text, notes, signature, redaction and form filling, written
   into the PDF (any reader shows them); on a picture arrows, shapes, text, numbered steps, blur, pixelate, crop, turn, flip,
   resize. Page operations: rotate, delete, reorder by dragging thumbnails, insert, extract, merge by dropping a thumbnail on

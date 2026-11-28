@@ -253,5 +253,22 @@
   "found": "trouvés",
   "of %1": "sur %1",
   "the rest of the file is not shown": "la suite du fichier n’est pas affichée",
-  "Épreuve cannot show this kind of file": "Épreuve ne peut pas afficher ce type de fichier"
+  "Épreuve cannot show this kind of file": "Épreuve ne peut pas afficher ce type de fichier",
+  "Reduce File Size": "Réduire la taille du fichier",
+  "(reduced)": "(réduit)",
+  "Under": "Moins de",
+  "MB": "Mo",
+  "Computing the smallest copy…": "Calcul de la copie la plus légère…",
+  "%1 is already under that size (%2).": "%1 est déjà sous cette taille (%2).",
+  "The copy will weigh %1 instead of %2.": "La copie pèsera %1 au lieu de %2.",
+  "The smallest copy weighs %1 (%2 now): not under the size asked.": "La copie la plus légère pèse %1 (%2 aujourd’hui) : pas sous la taille demandée.",
+  "Only a PDF or a picture can be reduced": "Seuls un PDF ou une image peuvent être réduits",
+  "lossless: unused objects dropped, everything compressed": "sans perte : objets inutilisés retirés, tout compressé",
+  "pictures at %1 dpi, JPEG quality %2, fonts subset": "images à %1 ppp, qualité JPEG %2, polices réduites aux caractères utilisés",
+  "This PDF could not be reduced": "Ce PDF n’a pas pu être réduit",
+  "JPEG quality %1, %2": "qualité JPEG %1, %2",
+  "PNG, %1": "PNG, %1",
+  "This picture could not be reduced": "Cette image n’a pas pu être réduite",
+  "not under the size asked: the smallest it can be": "pas sous la taille demandée : c’est le plus léger possible",
+  "Save As…": "Enregistrer sous…"
 }

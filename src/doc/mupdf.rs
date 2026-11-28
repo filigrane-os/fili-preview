@@ -107,6 +107,15 @@ unsafe extern "C" {
     fn ep_pdf_unsaved(ctx: *mut FzContext, doc: *mut FzDocument) -> c_int;
     fn ep_pdf_save(ctx: *mut FzContext, doc: *mut FzDocument, path: *const c_char, clean: c_int, strip: c_int) -> c_int;
     fn ep_write_pdf(ctx: *mut FzContext, doc: *mut FzDocument, path: *const c_char) -> c_int;
+    fn ep_pdf_save_plain(ctx: *mut FzContext, doc: *mut FzDocument, path: *const c_char) -> c_int;
+    fn ep_pdf_reduce(
+        ctx: *mut FzContext,
+        src: *const c_char,
+        dest: *const c_char,
+        dpi: c_int,
+        quality: c_int,
+        lossy_all: c_int,
+    ) -> c_int;
     fn ep_annot_add(
         ctx: *mut FzContext,
         doc: *mut FzDocument,
@@ -412,6 +421,20 @@ impl Mu {
         let d = self.doc(id)?;
         let p = c_string(path)?;
         self.check(unsafe { ep_pdf_save(self.ctx, d, p.as_ptr(), clean as c_int, strip as c_int) })
+    }
+
+    /// The PDF as it is now (edits included), unencrypted: what "Reduce File Size" works on
+    pub fn save_plain(&mut self, id: u32, path: &str) -> Result<(), String> {
+        let d = self.doc(id)?;
+        let p = c_string(path)?;
+        self.check(unsafe { ep_pdf_save_plain(self.ctx, d, p.as_ptr()) })
+    }
+
+    /// One step of the reduction of the PDF file `src` into `dest` (see ep_pdf_reduce); needs no open document, so a context
+    /// of its own on another thread runs it while the worker keeps rendering
+    pub fn reduce_pdf(&mut self, src: &str, dest: &str, dpi: i32, quality: i32, lossy_all: bool) -> Result<(), String> {
+        let (s, d) = (c_string(src)?, c_string(dest)?);
+        self.check(unsafe { ep_pdf_reduce(self.ctx, s.as_ptr(), d.as_ptr(), dpi, quality, lossy_all as c_int) })
     }
 
     pub fn write_pdf(&mut self, id: u32, path: &str) -> Result<(), String> {

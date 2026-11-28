@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- *Reduce File Size…* (File menu): a copy of a PDF or picture under a size in MB, computed away from the window and its size
+  shown before saving. PDF: lossless clean-up first, then pictures down a ladder of dots per inch and JPEG quality, fonts subset
+  (MuPDF's image rewriter); picture: JPEG at a falling quality, then smaller (PNG kept for a picture with transparency).
+  `fili-preview --reduce MB FILE [DEST]` does the same without a window.
+- Dialogs are drawn inside the window's frame, so `ctl grab` shows them (tests).
+
 ## 1.0.1
 
 - Package: no dependency on `cups-client`, which Void does not have; printing uses `lp` of the optional `cups` package (without

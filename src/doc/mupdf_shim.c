@@ -560,6 +560,76 @@ int ep_pdf_save(fz_context *ctx, fz_document *doc, const char *path, int clean, 
 	return 0;
 }
 
+/* Writes the PDF as it is now (edits included) without its encryption, for "Reduce File Size": the reduction works on
+ * that copy in a context of its own, away from the worker that renders the pages */
+int ep_pdf_save_plain(fz_context *ctx, fz_document *doc, const char *path)
+{
+	fz_try(ctx) {
+		pdf_document *pdf = as_pdf(ctx, doc);
+		pdf_write_options opts = pdf_default_write_options;
+		opts.do_garbage = 1;
+		opts.do_compress = 1;
+		opts.do_encrypt = PDF_ENCRYPT_NONE;
+		pdf_save_document(ctx, pdf, path, &opts);
+	}
+	fz_catch(ctx) {
+		fail(ctx);
+		return -1;
+	}
+	return 0;
+}
+
+/* One step of "Reduce File Size": opens the PDF `src`, and with `dpi` > 0 brings its pictures down to `dpi` (those above 1.5x
+ * that) recompressed as JPEG at `quality` (pictures stored losslessly too when `lossy_all`), subsets its fonts, then writes
+ * it to `dest` with every object compressed and the unused ones dropped. `dpi` 0: only the lossless clean-up. */
+int ep_pdf_reduce(fz_context *ctx, const char *src, const char *dest, int dpi, int quality, int lossy_all)
+{
+	pdf_document *pdf = NULL;
+	fz_var(pdf);
+	fz_try(ctx) {
+		pdf = pdf_open_document(ctx, src);
+		if (dpi > 0) {
+			char q[16];
+			fz_snprintf(q, sizeof q, "%d", quality);
+			pdf_image_rewriter_options io;
+			memset(&io, 0, sizeof io);
+			io.color_lossless_image_subsample_method = FZ_SUBSAMPLE_BICUBIC;
+			io.color_lossy_image_subsample_method = FZ_SUBSAMPLE_BICUBIC;
+			io.gray_lossless_image_subsample_method = FZ_SUBSAMPLE_BICUBIC;
+			io.gray_lossy_image_subsample_method = FZ_SUBSAMPLE_BICUBIC;
+			io.color_lossless_image_subsample_threshold = io.color_lossy_image_subsample_threshold = dpi * 3 / 2;
+			io.gray_lossless_image_subsample_threshold = io.gray_lossy_image_subsample_threshold = dpi * 3 / 2;
+			io.color_lossless_image_subsample_to = io.color_lossy_image_subsample_to = dpi;
+			io.gray_lossless_image_subsample_to = io.gray_lossy_image_subsample_to = dpi;
+			io.color_lossy_image_recompress_method = io.gray_lossy_image_recompress_method = FZ_RECOMPRESS_JPEG;
+			io.color_lossy_image_recompress_quality = io.gray_lossy_image_recompress_quality = q;
+			io.color_lossless_image_recompress_method = io.gray_lossless_image_recompress_method =
+				lossy_all ? FZ_RECOMPRESS_JPEG : FZ_RECOMPRESS_SAME;
+			if (lossy_all)
+				io.color_lossless_image_recompress_quality = io.gray_lossless_image_recompress_quality = q;
+			io.bitonal_image_recompress_method = FZ_RECOMPRESS_NEVER;
+			io.recompress_when = FZ_RECOMPRESS_WHEN_SMALLER;
+			pdf_rewrite_images(ctx, pdf, &io);
+			pdf_subset_fonts(ctx, pdf, 0, NULL);
+		}
+		pdf_write_options opts = pdf_default_write_options;
+		opts.do_garbage = 3;
+		opts.do_compress = 1;
+		opts.do_compress_images = 1;
+		opts.do_compress_fonts = 1;
+		opts.do_use_objstms = 1;
+		pdf_save_document(ctx, pdf, dest, &opts);
+	}
+	fz_always(ctx) {
+		pdf_drop_document(ctx, pdf);
+	}
+	fz_catch(ctx) {
+		fail(ctx);
+		return -1;
+	}
+	return 0;
+}
+
 /* Any document to a PDF file, page by page (print an image, export as PDF) */
 int ep_write_pdf(fz_context *ctx, fz_document *doc, const char *path)
 {
