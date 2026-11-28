@@ -123,6 +123,10 @@ unsafe extern "C" {
     fn ep_widgets(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int, n: *mut c_int) -> *mut RawWidget;
     fn ep_free_widgets(v: *mut RawWidget, n: c_int);
     fn ep_widget_set(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int, index: c_int, value: *const c_char) -> c_int;
+    fn ep_pdf_begin(ctx: *mut FzContext, doc: *mut FzDocument, label: *const c_char) -> c_int;
+    fn ep_pdf_end(ctx: *mut FzContext, doc: *mut FzDocument, ok: c_int);
+    fn ep_pdf_can(ctx: *mut FzContext, doc: *mut FzDocument, redo: c_int) -> c_int;
+    fn ep_pdf_step(ctx: *mut FzContext, doc: *mut FzDocument, redo: c_int) -> c_int;
 }
 
 fn last_error() -> String {
@@ -481,6 +485,25 @@ impl Mu {
             .collect();
         unsafe { ep_free_widgets(p, n) };
         Ok(out)
+    }
+
+    /// Runs an edit of a PDF as one step of its undo journal (abandoned when it fails)
+    pub fn edit<R>(&mut self, id: u32, label: &str, f: impl FnOnce(&mut Mu) -> Result<R, String>) -> Result<R, String> {
+        let d = self.doc(id)?;
+        let l = c_string(label)?;
+        self.check(unsafe { ep_pdf_begin(self.ctx, d, l.as_ptr()) })?;
+        let r = f(self);
+        unsafe { ep_pdf_end(self.ctx, d, r.is_ok() as c_int) };
+        r
+    }
+
+    pub fn can_undo(&self, id: u32, redo: bool) -> bool {
+        self.doc(id).is_ok_and(|d| unsafe { ep_pdf_can(self.ctx, d, redo as c_int) } > 0)
+    }
+
+    pub fn undo(&mut self, id: u32, redo: bool) -> Result<(), String> {
+        let d = self.doc(id)?;
+        self.check(unsafe { ep_pdf_step(self.ctx, d, redo as c_int) })
     }
 
     /// Sets a text or choice field; `None` toggles a check box or radio button

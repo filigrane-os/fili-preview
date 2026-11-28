@@ -207,6 +207,12 @@ pub mod qobject {
         // Selection of text: what it says, counter of its changes (the overlays read selectionOn(page))
         #[qproperty(QString, selected_text, cxx_name = "selectedText", READ, NOTIFY = selection_changed)]
         #[qproperty(i32, selection_rev, cxx_name = "selectionRev", READ, NOTIFY = selection_changed)]
+        // Edits: possible on this document (a PDF), and what Undo / Redo would do
+        #[qproperty(bool, editable, READ, NOTIFY = changed)]
+        #[qproperty(bool, can_undo, cxx_name = "canUndo", READ, NOTIFY = changed)]
+        #[qproperty(bool, can_redo, cxx_name = "canRedo", READ, NOTIFY = changed)]
+        // The last save went through fili-tx: Revert to Original can undo it
+        #[qproperty(bool, reversible, READ, NOTIFY = changed)]
         type EpDocument = super::EpDocumentRust;
 
         #[qsignal]
@@ -268,6 +274,44 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "exportClean"]
         fn export_clean(self: &EpDocument, dest: &QString) -> QString;
+        // Page operations of a PDF (pages as JSON lists of 0-based numbers); each is one step of Undo. False or "" when done,
+        // else the error for the ones that answer text
+        #[qinvokable]
+        #[cxx_name = "rotatePages"]
+        fn rotate_pages(self: Pin<&mut EpDocument>, pages: &QString, delta: i32) -> bool;
+        #[qinvokable]
+        #[cxx_name = "deletePages"]
+        fn delete_pages(self: Pin<&mut EpDocument>, pages: &QString) -> bool;
+        // Moves page `from` to the place `to` (before the page that is there now; the page count puts it last)
+        #[qinvokable]
+        #[cxx_name = "movePage"]
+        fn move_page(self: Pin<&mut EpDocument>, from: i32, to: i32) -> bool;
+        // The pages of a file (any document or picture) inserted at `at` (-1: at the end)
+        #[qinvokable]
+        #[cxx_name = "insertFile"]
+        fn insert_file(self: Pin<&mut EpDocument>, path: &QString, at: i32) -> QString;
+        // A page of another open document (its docId) inserted at `at`: a thumbnail dragged onto this tab
+        #[qinvokable]
+        #[cxx_name = "insertFrom"]
+        fn insert_from(self: Pin<&mut EpDocument>, other: i32, page: i32, at: i32) -> QString;
+        // The pages written as a new PDF file
+        #[qinvokable]
+        #[cxx_name = "extractPages"]
+        fn extract_pages(self: &EpDocument, pages: &QString, dest: &QString) -> QString;
+        #[qinvokable]
+        fn undo(self: Pin<&mut EpDocument>);
+        #[qinvokable]
+        fn redo(self: Pin<&mut EpDocument>);
+        // Writes the edits over the file (through fili-tx); "" or the error
+        #[qinvokable]
+        fn save(self: Pin<&mut EpDocument>) -> QString;
+        // Writes the document to another file, which the tab then shows
+        #[qinvokable]
+        #[cxx_name = "saveAs"]
+        fn save_as(self: Pin<&mut EpDocument>, dest: &QString) -> QString;
+        // Drops the edits (the file is read again); after a save, gives the original back (fili-tx undo)
+        #[qinvokable]
+        fn revert(self: Pin<&mut EpDocument>) -> QString;
         // The text of pages `from..=to` (0-based), for the assistant and Copy
         #[qinvokable]
         #[cxx_name = "pageText"]
@@ -770,6 +814,13 @@ pub struct EpDocumentRust {
     // The watcher of the file stops when this turns false
     watching: Option<Arc<AtomicBool>>,
     opened: bool,
+    editable: bool,
+    can_undo: bool,
+    can_redo: bool,
+    reversible: bool,
+    // Transaction of fili-tx of the last save, and when Épreuve itself last wrote the file (its own change is not a reload)
+    saved_tx: Option<String>,
+    own_write: Option<Instant>,
 }
 
 impl Drop for EpDocumentRust {
@@ -826,6 +877,7 @@ impl qobject::EpDocument {
                         me.opened = true;
                         me.locked = locked;
                         me.pdf = pdf;
+                        me.editable = pdf && !locked;
                         drop(me);
                         if locked { Ok(()) } else { self.as_mut().read_pages() }
                     }
@@ -851,8 +903,45 @@ impl qobject::EpDocument {
             me.revision = me.revision.wrapping_add(1);
             me.dirty = false;
             me.changed_on_disk = false;
+            me.can_undo = false;
+            me.can_redo = false;
         }
         ok
+    }
+
+    // After an edit (or its undo): pages read again, the views draw again, the state of Undo / Redo
+    fn edited(mut self: Pin<&mut Self>) {
+        let id = self.doc_id as u32;
+        let (unsaved, undo, redo) = engine::call(move |mu| (mu.unsaved(id), mu.can_undo(id, false), mu.can_undo(id, true)));
+        let r = self.as_mut().read_pages();
+        {
+            let mut me = self.as_mut().rust_mut();
+            me.dirty = unsaved || undo;
+            me.can_undo = undo;
+            me.can_redo = redo;
+            me.revision = me.revision.wrapping_add(1);
+            if let Err(e) = r {
+                me.error = QString::from(&e);
+            }
+        }
+        self.as_mut().clear_selection();
+        self.as_mut().changed();
+    }
+
+    // Runs a page operation as one step of Undo; true when it was done
+    fn page_op(
+        mut self: Pin<&mut Self>,
+        label: &str,
+        op: impl FnOnce(&mut crate::doc::mupdf::Mu, u32) -> Result<(), String> + Send + 'static,
+    ) -> Result<(), String> {
+        if !self.editable {
+            return Err(i18n::tr("Only the pages of a PDF can be changed").to_string());
+        }
+        let id = self.doc_id as u32;
+        let label = label.to_string();
+        let r = engine::call(move |mu| mu.edit(id, &label, |mu| op(mu, id)));
+        self.as_mut().edited();
+        r
     }
 
     // Page count, sizes and table of contents of an open paged document
@@ -894,7 +983,13 @@ impl qobject::EpDocument {
                 return false;
             }
             if changed == name {
-                return qt.queue(|mut d| d.as_mut().file_changed()).is_ok();
+                return qt
+                    .queue(|mut d| {
+                        if d.own_write.is_none_or(|t| t.elapsed().as_millis() > 1500) {
+                            d.as_mut().file_changed();
+                        }
+                    })
+                    .is_ok();
             }
             true
         });
@@ -1165,6 +1260,169 @@ impl qobject::EpDocument {
         QString::from(&r.err().unwrap_or_default())
     }
 
+    pub fn rotate_pages(self: Pin<&mut Self>, pages: &QString, delta: i32) -> bool {
+        let pages = page_list(pages);
+        self.page_op("Rotate", move |mu, id| pages.iter().try_for_each(|p| mu.rotate_page(id, *p, delta))).is_ok()
+    }
+
+    pub fn delete_pages(self: Pin<&mut Self>, pages: &QString) -> bool {
+        let mut pages = page_list(pages);
+        if pages.is_empty() || pages.len() as i32 >= self.page_count {
+            // A PDF keeps at least one page
+            return false;
+        }
+        pages.sort_unstable_by(|a, b| b.cmp(a));
+        pages.dedup();
+        self.page_op("Delete pages", move |mu, id| pages.iter().try_for_each(|p| mu.delete_page(id, *p))).is_ok()
+    }
+
+    pub fn move_page(self: Pin<&mut Self>, from: i32, to: i32) -> bool {
+        let n = self.page_count;
+        if from < 0 || from >= n || to < 0 || to > n || to == from || to == from + 1 {
+            return false;
+        }
+        let order = moved_order(n, from, to);
+        self.page_op("Move page", move |mu, id| mu.rearrange(id, &order)).is_ok()
+    }
+
+    pub fn insert_file(self: Pin<&mut Self>, path: &QString, at: i32) -> QString {
+        let path = path.to_string();
+        let tmp = u32::MAX - self.doc_id as u32;
+        let r = self.page_op("Insert pages", move |mu, id| {
+            mu.open(tmp, &path)?;
+            let r = (|| {
+                let n = mu.count(tmp)?;
+                for i in 0..n {
+                    mu.copy_page(id, if at < 0 { -1 } else { at + i }, tmp, i)?;
+                }
+                Ok(())
+            })();
+            mu.close(tmp);
+            r
+        });
+        QString::from(&r.err().unwrap_or_default())
+    }
+
+    pub fn insert_from(self: Pin<&mut Self>, other: i32, page: i32, at: i32) -> QString {
+        let r = self.page_op("Insert page", move |mu, id| mu.copy_page(id, at, other as u32, page));
+        QString::from(&r.err().unwrap_or_default())
+    }
+
+    pub fn extract_pages(&self, pages: &QString, dest: &QString) -> QString {
+        let pages = page_list(pages);
+        let dest = dest.to_string();
+        let (id, tmp) = (self.doc_id as u32, u32::MAX - 1 - self.doc_id as u32);
+        if !self.opened || pages.is_empty() {
+            return QString::from(i18n::tr("No page to extract"));
+        }
+        let target = dest.clone();
+        let r = engine::call(move |mu| {
+            mu.new_pdf(tmp)?;
+            let r =
+                pages.iter().try_for_each(|p| mu.copy_page(tmp, -1, id, *p)).and_then(|_| mu.save_pdf(tmp, &target, true, false));
+            mu.close(tmp);
+            r
+        });
+        if r.is_ok() {
+            crate::save::made(Path::new(&dest));
+        }
+        QString::from(&r.err().unwrap_or_default())
+    }
+
+    pub fn undo(mut self: Pin<&mut Self>) {
+        let id = self.doc_id as u32;
+        if self.can_undo && engine::call(move |mu| mu.undo(id, false)).is_ok() {
+            self.as_mut().edited();
+        }
+    }
+
+    pub fn redo(mut self: Pin<&mut Self>) {
+        let id = self.doc_id as u32;
+        if self.can_redo && engine::call(move |mu| mu.undo(id, true)).is_ok() {
+            self.as_mut().edited();
+        }
+    }
+
+    pub fn save(mut self: Pin<&mut Self>) -> QString {
+        if !self.dirty {
+            return QString::default();
+        }
+        let original = PathBuf::from(self.path.to_string());
+        let tmp = crate::save::sibling_temp(&original);
+        let id = self.doc_id as u32;
+        let target = tmp.display().to_string();
+        let written = engine::call(move |mu| mu.save_pdf(id, &target, false, false));
+        let r = written.and_then(|_| {
+            self.as_mut().rust_mut().own_write = Some(Instant::now());
+            crate::save::swap_in(&original, &tmp, &app_state_dir().join("originals"))
+        });
+        let _ = std::fs::remove_file(&tmp);
+        match r {
+            Ok(tx) => {
+                {
+                    let mut me = self.as_mut().rust_mut();
+                    me.reversible = tx.is_some();
+                    me.saved_tx = tx;
+                }
+                // The saved file is read again: what is shown is what is on disk
+                let ok = self.as_mut().load();
+                self.as_mut().changed();
+                QString::from(if ok { "" } else { i18n::tr("Saved, but the file could not be read again") })
+            }
+            Err(e) => QString::from(&e),
+        }
+    }
+
+    pub fn save_as(mut self: Pin<&mut Self>, dest: &QString) -> QString {
+        let dest = PathBuf::from(dest.to_string());
+        if dest == Path::new(&self.path.to_string()) {
+            return self.save();
+        }
+        let id = self.doc_id as u32;
+        let exists = dest.exists();
+        let target = if exists { crate::save::sibling_temp(&dest) } else { dest.clone() };
+        let t = target.display().to_string();
+        let r = engine::call(move |mu| mu.save_pdf(id, &t, false, false)).and_then(|_| {
+            if exists {
+                crate::save::swap_in(&dest, &target, &app_state_dir().join("originals")).map(|_| ())
+            } else {
+                crate::save::made(&dest);
+                Ok(())
+            }
+        });
+        if let Err(e) = r {
+            let _ = std::fs::remove_file(&target).ok().filter(|_| exists);
+            return QString::from(&e);
+        }
+        // The tab now shows the new file
+        self.as_mut().close();
+        let p = QString::from(&dest.display().to_string());
+        self.as_mut().open(&p);
+        QString::default()
+    }
+
+    pub fn revert(mut self: Pin<&mut Self>) -> QString {
+        if self.dirty {
+            self.as_mut().rust_mut().dirty = false;
+            self.as_mut().load();
+            self.as_mut().changed();
+            return QString::default();
+        }
+        let Some(tx) = self.saved_tx.clone() else { return QString::from(i18n::tr("Nothing to revert")) };
+        if let Err(e) = crate::save::undo_save(&tx) {
+            return QString::from(&e);
+        }
+        {
+            let mut me = self.as_mut().rust_mut();
+            me.saved_tx = None;
+            me.reversible = false;
+            me.own_write = Some(Instant::now());
+        }
+        self.as_mut().load();
+        self.as_mut().changed();
+        QString::default()
+    }
+
     pub fn page_text(&self, from: i32, to: i32) -> QString {
         match self.kind.to_string().as_str() {
             "paged" if self.opened && !self.locked => {
@@ -1179,6 +1437,37 @@ impl qobject::EpDocument {
             "text" | "markdown" | "code" => QString::from(&std::fs::read_to_string(self.path.to_string()).unwrap_or_default()),
             _ => QString::default(),
         }
+    }
+}
+
+/// Page numbers from a JSON list ("[0, 3]"), the invalid ones left out
+fn page_list(json: &QString) -> Vec<i32> {
+    serde_json::from_str::<Vec<i64>>(&json.to_string())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| *p >= 0)
+        .map(|p| p as i32)
+        .collect()
+}
+
+/// The order of the pages after moving page `from` before the page now at `to` (`n`: after the last)
+fn moved_order(n: i32, from: i32, to: i32) -> Vec<i32> {
+    let mut order: Vec<i32> = (0..n).collect();
+    let page = order.remove(from as usize);
+    let at = if to > from { to - 1 } else { to };
+    order.insert(at as usize, page);
+    order
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moving_a_page() {
+        assert_eq!(moved_order(4, 0, 4), vec![1, 2, 3, 0]);
+        assert_eq!(moved_order(4, 3, 0), vec![3, 0, 1, 2]);
+        assert_eq!(moved_order(4, 1, 3), vec![0, 2, 1, 3]);
     }
 }
 

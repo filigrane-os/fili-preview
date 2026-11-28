@@ -908,3 +908,63 @@ int ep_widget_set(fz_context *ctx, fz_document *doc, int number, int index, cons
 	}
 	return 0;
 }
+
+/* ---- PDF: undo journal ---------------------------------------------------------------------------------------- */
+
+/* Every edit of Épreuve runs between ep_pdf_begin and ep_pdf_end (or ep_pdf_abandon when it failed): MuPDF's journal then
+ * undoes and redoes it as one step */
+int ep_pdf_begin(fz_context *ctx, fz_document *doc, const char *label)
+{
+	fz_try(ctx) {
+		pdf_document *pdf = as_pdf(ctx, doc);
+		if (!pdf->journal)
+			pdf_enable_journal(ctx, pdf);
+		pdf_begin_operation(ctx, pdf, label);
+	}
+	fz_catch(ctx) {
+		fail(ctx);
+		return -1;
+	}
+	return 0;
+}
+
+void ep_pdf_end(fz_context *ctx, fz_document *doc, int ok)
+{
+	fz_try(ctx) {
+		pdf_document *pdf = as_pdf(ctx, doc);
+		if (ok)
+			pdf_end_operation(ctx, pdf);
+		else
+			pdf_abandon_operation(ctx, pdf);
+	}
+	fz_catch(ctx) fail(ctx);
+}
+
+/* 1: something to undo (redo: something to redo), 0 nothing, -1 error */
+int ep_pdf_can(fz_context *ctx, fz_document *doc, int redo)
+{
+	int r = -1;
+	fz_var(r);
+	fz_try(ctx) {
+		pdf_document *pdf = as_pdf(ctx, doc);
+		r = !pdf->journal ? 0 : redo ? pdf_can_redo(ctx, pdf) : pdf_can_undo(ctx, pdf);
+	}
+	fz_catch(ctx) fail(ctx);
+	return r;
+}
+
+int ep_pdf_step(fz_context *ctx, fz_document *doc, int redo)
+{
+	fz_try(ctx) {
+		pdf_document *pdf = as_pdf(ctx, doc);
+		if (redo)
+			pdf_redo(ctx, pdf);
+		else
+			pdf_undo(ctx, pdf);
+	}
+	fz_catch(ctx) {
+		fail(ctx);
+		return -1;
+	}
+	return 0;
+}

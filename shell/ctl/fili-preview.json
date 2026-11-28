@@ -236,7 +236,54 @@
     {
       "name": "reload",
       "label": "Reload",
+      "keys": "Ctrl+Shift+R"
+    },
+    {
+      "name": "undo",
+      "label": "Undo",
+      "keys": "Ctrl+Z"
+    },
+    {
+      "name": "redo",
+      "label": "Redo",
+      "keys": "Ctrl+Shift+Z"
+    },
+    {
+      "name": "save",
+      "label": "Save",
+      "keys": "Ctrl+S"
+    },
+    {
+      "name": "save-as",
+      "label": "Save As…",
+      "keys": "Ctrl+Shift+S"
+    },
+    {
+      "name": "revert",
+      "label": "Revert to Saved"
+    },
+    {
+      "name": "rotate-left",
+      "label": "Rotate Left",
+      "keys": "Ctrl+L"
+    },
+    {
+      "name": "rotate-right",
+      "label": "Rotate Right",
       "keys": "Ctrl+R"
+    },
+    {
+      "name": "delete-pages",
+      "label": "Delete Pages",
+      "keys": "Ctrl+Backspace"
+    },
+    {
+      "name": "insert-pages",
+      "label": "Insert Pages from File…"
+    },
+    {
+      "name": "extract-pages",
+      "label": "Extract Pages…"
     },
     {
       "name": "unlock",

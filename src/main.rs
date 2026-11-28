@@ -11,6 +11,7 @@ mod i18n;
 mod imageops;
 mod inspect;
 mod logs;
+mod save;
 mod text;
 mod theme;
 mod window;

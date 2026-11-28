@@ -69,6 +69,23 @@
           "sep": true
         },
         {
+          "label": "Save",
+          "exec": "fili-preview ctl --pid %pid action save",
+          "keys": "Ctrl+S"
+        },
+        {
+          "label": "Save As…",
+          "exec": "fili-preview ctl --pid %pid action save-as",
+          "keys": "Ctrl+Shift+S"
+        },
+        {
+          "label": "Revert to Saved",
+          "exec": "fili-preview ctl --pid %pid action revert"
+        },
+        {
+          "sep": true
+        },
+        {
           "label": "Export as PDF…",
           "exec": "fili-preview ctl --pid %pid action export-pdf"
         },
@@ -94,7 +111,7 @@
         {
           "label": "Reload",
           "exec": "fili-preview ctl --pid %pid action reload",
-          "keys": "Ctrl+R"
+          "keys": "Ctrl+Shift+R"
         },
         {
           "label": "Unlock…",
@@ -118,6 +135,19 @@
     {
       "label": "Edit",
       "children": [
+        {
+          "label": "Undo",
+          "exec": "fili-preview ctl --pid %pid action undo",
+          "keys": "Ctrl+Z"
+        },
+        {
+          "label": "Redo",
+          "exec": "fili-preview ctl --pid %pid action redo",
+          "keys": "Ctrl+Shift+Z"
+        },
+        {
+          "sep": true
+        },
         {
           "label": "Copy",
           "exec": "fili-preview ctl --pid %pid action copy",
@@ -219,6 +249,40 @@
           "label": "Debug Logs",
           "exec": "fili-preview ctl --pid %pid action debug",
           "keys": "Ctrl+Shift+L"
+        }
+      ]
+    },
+    {
+      "label": "Pages",
+      "children": [
+        {
+          "label": "Rotate Left",
+          "exec": "fili-preview ctl --pid %pid action rotate-left",
+          "keys": "Ctrl+L"
+        },
+        {
+          "label": "Rotate Right",
+          "exec": "fili-preview ctl --pid %pid action rotate-right",
+          "keys": "Ctrl+R"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Insert Pages from File…",
+          "exec": "fili-preview ctl --pid %pid action insert-pages"
+        },
+        {
+          "label": "Extract Pages…",
+          "exec": "fili-preview ctl --pid %pid action extract-pages"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Delete Pages",
+          "exec": "fili-preview ctl --pid %pid action delete-pages",
+          "keys": "Ctrl+Backspace"
         }
       ]
     },

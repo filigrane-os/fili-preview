@@ -329,7 +329,17 @@ ApplicationWindow {
         "next-tab": { on: () => win.tabs.length > 1, run: () => win.select((win.current + 1) % win.tabs.length) },
         "previous-tab": { on: () => win.tabs.length > 1, run: () => win.select((win.current - 1 + win.tabs.length) % win.tabs.length) },
         "detach-tab": { on: () => win.tab !== null && win.tabs.length > 1 && !win.doc.dirty, run: () => win.detachTab(win.current) },
-        "reload": { on: () => win.doc !== null, run: () => { if (win.doc.reload()) win.notify(Fili.tr("Reloaded")); } },
+        "reload": { on: () => win.doc !== null && !win.doc.dirty, run: () => { if (win.doc.reload()) win.notify(Fili.tr("Reloaded")); } },
+        "undo": { on: () => win.doc !== null && win.doc.canUndo, run: () => win.doc.undo() },
+        "redo": { on: () => win.doc !== null && win.doc.canRedo, run: () => win.doc.redo() },
+        "save": { on: () => win.doc !== null && win.doc.dirty, run: () => win.saveCurrent() },
+        "save-as": { on: () => win.doc !== null && win.doc.editable, run: () => win.exportAs("save-as") },
+        "revert": { on: () => win.doc !== null && (win.doc.dirty || win.doc.reversible), run: () => win.revert() },
+        "rotate-left": { on: () => win.doc !== null && win.doc.editable, run: () => win.rotate(-90) },
+        "rotate-right": { on: () => win.doc !== null && win.doc.editable, run: () => win.rotate(90) },
+        "delete-pages": { on: () => win.doc !== null && win.doc.editable && win.doc.pageCount > win.targetPages().length, run: () => win.deletePages() },
+        "insert-pages": { on: () => win.doc !== null && win.doc.editable, run: () => insertDialog.open() },
+        "extract-pages": { on: () => win.hasPages, run: () => win.exportAs("extract") },
         "unlock": { on: () => win.doc !== null && win.doc.locked, run: () => passwordDialog.ask() },
         "toggle-header": { on: () => true, run: () => win.showHeader = !win.showHeader },
         "toggle-footer": { on: () => true, run: () => win.showFooter = !win.showFooter },
@@ -497,10 +507,13 @@ ApplicationWindow {
     function exportAs(kind) {
         exportKind = kind;
         const base = doc.path.replace(/\.[^./]*$/, "");
-        const ext = kind === "pdf" ? "pdf" : doc.path.split(".").pop();
-        exportDialog.title = kind === "pdf" ? Fili.tr("Export as PDF") : Fili.tr("Export without Metadata");
-        exportDialog.nameFilters = kind === "pdf" ? ["PDF (*.pdf)"] : [ext.toUpperCase() + " (*." + ext + ")"];
-        exportDialog.selectedFile = Fili.url(base + (kind === "clean" ? " " + Fili.tr("(clean)") : "") + "." + ext);
+        const pdf = kind === "pdf" || kind === "extract" || kind === "save-as";
+        const ext = pdf ? "pdf" : doc.path.split(".").pop();
+        const pages = targetPages();
+        exportDialog.title = ({ pdf: Fili.tr("Export as PDF"), clean: Fili.tr("Export without Metadata"), extract: Fili.tr("Extract Pages"), "save-as": Fili.tr("Save As") })[kind];
+        exportDialog.nameFilters = pdf ? ["PDF (*.pdf)"] : [ext.toUpperCase() + " (*." + ext + ")"];
+        const suffix = kind === "clean" ? " " + Fili.tr("(clean)") : kind === "extract" ? " " + Fili.tr("(pages %1)").replace("%1", pages.map(p => p + 1).join(", ")) : kind === "save-as" ? " " + Fili.tr("(copy)") : "";
+        exportDialog.selectedFile = Fili.url(base + suffix + "." + ext);
         exportDialog.open();
     }
 
@@ -522,6 +535,77 @@ ApplicationWindow {
         Fili.setUiState("bookmarks:" + doc.path, b.join(","));
         bookmarksRev++;
         notify(i >= 0 ? Fili.tr("Bookmark removed") : Fili.tr("Page bookmarked"));
+    }
+
+    // ---- Page operations ------------------------------------------------------------------------------------------
+    // Pages picked in the sidebar (Ctrl+click, Shift+click); without any, the operations take the page being read
+    property var pickedPages: []
+    onDocChanged: pickedPages = []
+    function targetPages() {
+        return pickedPages.length > 0 ? pickedPages.slice().sort((a, b) => a - b) : view && hasPages ? [view.currentPage] : [];
+    }
+    function pickPage(page, modifiers) {
+        if (modifiers & Qt.ControlModifier) {
+            const p = pickedPages.slice(), i = p.indexOf(page);
+            if (i >= 0) p.splice(i, 1); else p.push(page);
+            pickedPages = p;
+        } else if ((modifiers & Qt.ShiftModifier) && view) {
+            const a = Math.min(view.currentPage, page), b = Math.max(view.currentPage, page), p = [];
+            for (let i = a; i <= b; i++) p.push(i);
+            pickedPages = p;
+        } else
+            pickedPages = [];
+    }
+    function rotate(delta) {
+        if (doc.rotatePages(JSON.stringify(targetPages()), delta))
+            notify(delta < 0 ? Fili.tr("Turned left") : Fili.tr("Turned right"));
+    }
+    function deletePages() {
+        const pages = targetPages(), at = pages[0];
+        if (doc.deletePages(JSON.stringify(pages))) {
+            pickedPages = [];
+            notify(pages.length === 1 ? Fili.tr("Page deleted (Ctrl+Z to undo)") : Fili.tr("%1 pages deleted (Ctrl+Z to undo)").replace("%1", pages.length));
+            Qt.callLater(() => win.view.goTo(Math.min(at, win.doc.pageCount - 1), 0));
+        }
+    }
+    function saveCurrent() {
+        const err = doc.save();
+        notify(err === "" ? Fili.tr("Saved (fili-tx undo gives the original back)") : err, err !== "");
+        return err === "";
+    }
+    function revert() {
+        const wasDirty = doc.dirty;
+        const err = doc.revert();
+        notify(err === "" ? (wasDirty ? Fili.tr("Edits dropped") : Fili.tr("The original is back")) : err, err !== "");
+    }
+    // A page dropped on a thumbnail (`at`: the place) or on a tab (at the end): moved within the document, copied from
+    // another one, or the pages of dropped files inserted
+    function dropPages(target, drop, at) {
+        if (drop.source === ghost && ghost.docId > 0) {
+            if (target.docId === ghost.docId) {
+                if (at >= 0 && target.movePage(ghost.page, at))
+                    notify(Fili.tr("Page moved (Ctrl+Z to undo)"));
+            } else if (!target.editable)
+                notify(Fili.tr("Pages can only be added to a PDF"), true);
+            else {
+                const err = target.insertFrom(ghost.docId, ghost.page, at);
+                notify(err === "" ? Fili.tr("Page added to %1").replace("%1", target.title) : err, err !== "");
+            }
+            drop.accept();
+            return true;
+        }
+        if (drop.hasUrls && target.editable && at >= 0) {
+            for (const u of drop.urls) {
+                const err = target.insertFile(decodeURIComponent(String(u).replace(/^file:\/\//, "")), at);
+                if (err !== "") {
+                    notify(err, true);
+                    break;
+                }
+            }
+            drop.accept();
+            return true;
+        }
+        return false;
     }
 
     // ---- Shortcuts ----------------------------------------------------------------------------------------------
@@ -547,7 +631,14 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+D"; onActivated: win.runAction("bookmark") }
     Shortcut { sequence: "Ctrl+Tab"; onActivated: win.runAction("next-tab") }
     Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: win.runAction("previous-tab") }
-    Shortcut { sequence: "Ctrl+R"; onActivated: win.runAction("reload") }
+    Shortcut { sequence: "Ctrl+Shift+R"; onActivated: win.runAction("reload") }
+    Shortcut { sequence: "Ctrl+Z"; enabled: !win.typing; onActivated: win.runAction("undo") }
+    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: !win.typing; onActivated: win.runAction("redo") }
+    Shortcut { sequence: "Ctrl+S"; onActivated: win.runAction("save") }
+    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.runAction("save-as") }
+    Shortcut { sequence: "Ctrl+L"; onActivated: win.runAction("rotate-left") }
+    Shortcut { sequence: "Ctrl+R"; onActivated: win.runAction("rotate-right") }
+    Shortcut { sequence: "Ctrl+Backspace"; enabled: !win.typing; onActivated: win.runAction("delete-pages") }
     Shortcut { sequence: "Ctrl+Shift+L"; onActivated: win.runAction("debug") }
     Shortcut { sequence: "Ctrl+Shift+W"; enabled: win.windowButtons; onActivated: win.runAction("window-actions") }
     Shortcut { sequence: "F1"; onActivated: win.runAction("shortcuts") }
@@ -679,6 +770,15 @@ ApplicationWindow {
                 FiliIconButton { name: "zoom-in"; tip: Fili.tr("Zoom In"); hint: "Ctrl++"; accented: win.attending; ink: win.attending ? win.onAccent : FiliTheme.text; onClicked: win.runAction("zoom-in") }
                 Item { width: FiliTheme.space2; height: 1 }
                 FiliIconButton {
+                    name: "reset"
+                    visible: win.doc !== null && win.doc.editable
+                    tip: Fili.tr("Rotate Left")
+                    hint: "Ctrl+L"
+                    accented: win.attending
+                    ink: win.attending ? win.onAccent : FiliTheme.text
+                    onClicked: win.runAction("rotate-left")
+                }
+                FiliIconButton {
                     name: "info"
                     tip: Fili.tr("Inspector")
                     hint: "Ctrl+I"
@@ -768,6 +868,7 @@ ApplicationWindow {
                         readonly property var size: win.view && win.view.view && win.view.view.sizes ? win.view.view.sizes[index] ?? [612, 792] : [612, 792]
                         readonly property real scale: Math.min(120 / size[0], 150 / size[1])
                         readonly property bool current: win.view !== null && win.view.currentPage === index
+                        readonly property bool picked: win.pickedPages.includes(index)
                         width: parent ? parent.width : 0
                         height: size[1] * scale + FiliTheme.space2 + FiliTheme.sizeSmall + FiliTheme.space3
                         // Drawn only once it comes near the visible part of the sidebar
@@ -779,8 +880,8 @@ ApplicationWindow {
                             width: pv.width + 8
                             height: pv.height + 8
                             radius: FiliTheme.radiusControl
-                            color: thumb.current ? FiliTheme.selection : "transparent"
-                            border.width: thumb.current ? 1 : 0
+                            color: thumb.current || thumb.picked ? FiliTheme.selection : "transparent"
+                            border.width: thumb.current || thumb.picked ? 1 : 0
                             border.color: FiliTheme.accentColor
                         }
                         Rectangle {
@@ -809,16 +910,65 @@ ApplicationWindow {
                             font.weight: thumb.current ? FiliTheme.weightAccent : Font.Normal
                             color: thumb.current ? FiliTheme.accentColor : FiliTheme.textSecondary
                         }
+                        // Click: show the page (Ctrl / Shift: pick pages for the operations); drag: move it, or onto a tab
                         MouseArea {
+                            id: thumbArea
                             anchors.fill: parent
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onClicked: m => {
-                                win.view.goTo(thumb.index, 0);
-                                if (m.button === Qt.RightButton) {
-                                    const p = mapToItem(null, m.x, m.y);
-                                    menu.open(p.x, p.y, win.pageMenu(thumb.index));
+                            property point start
+                            onPressed: m => start = Qt.point(m.x, m.y)
+                            onPositionChanged: m => {
+                                if (!pressed || ghost.Drag.active || Math.abs(m.x - start.x) + Math.abs(m.y - start.y) < 8)
+                                    return;
+                                const p = mapToItem(ghost.parent, m.x, m.y);
+                                ghost.page = thumb.index;
+                                ghost.docId = win.doc.docId;
+                                ghost.x = p.x - ghost.width / 2;
+                                ghost.y = p.y - ghost.height / 2;
+                                ghost.Drag.active = true;
+                            }
+                            drag.target: ghost.Drag.active ? ghost : null
+                            onReleased: {
+                                if (ghost.Drag.active) {
+                                    ghost.Drag.drop();
+                                    ghost.Drag.active = false;
                                 }
                             }
+                            onClicked: m => {
+                                if (m.button === Qt.RightButton) {
+                                    if (!thumb.picked)
+                                        win.pickedPages = [];
+                                    win.view.goTo(thumb.index, 0);
+                                    const p = mapToItem(null, m.x, m.y);
+                                    menu.open(p.x, p.y, win.pageMenu(thumb.index));
+                                    return;
+                                }
+                                win.pickPage(thumb.index, m.modifiers);
+                                win.view.goTo(thumb.index, 0);
+                            }
+                        }
+                        // A page dropped here goes before this one (after it on the lower half); files are inserted
+                        DropArea {
+                            anchors.fill: parent
+                            keys: ["text/uri-list"]
+                            onEntered: dropMark.visible = win.doc.editable
+                            onExited: dropMark.visible = false
+                            onPositionChanged: d => dropMark.after = d.y > height / 2
+                            onDropped: d => {
+                                dropMark.visible = false;
+                                win.dropPages(win.doc, d, thumb.index + (d.y > height / 2 ? 1 : 0));
+                            }
+                        }
+                        Rectangle {
+                            id: dropMark
+                            visible: false
+                            property bool after: false
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: after ? parent.height - 2 : 0
+                            width: pv.width + 16
+                            height: 2
+                            radius: 1
+                            color: FiliTheme.accentColor
                         }
                         Accessible.role: Accessible.ListItem
                         Accessible.name: Fili.tr("Page %1").replace("%1", index + 1)
@@ -914,6 +1064,12 @@ ApplicationWindow {
             onCloseRequested: i => win.closeTab(i, false)
             onDetachRequested: i => win.detachTab(i)
             onReordered: (from, to) => win.moveTab(from, to)
+        // A page thumbnail dropped on a tab is added at the end of that document; files open in tabs
+        onTabDropped: (i, d) => {
+            if (!win.dropPages(win.tabs[i].doc, d, -1) && d.hasUrls)
+                for (const u of d.urls)
+                    win.openFile(decodeURIComponent(String(u).replace(/^file:\/\//, "")), false);
+        }
             onContextRequested: (i, x, y) => {
                 win.select(i);
                 menu.open(x, y, [{ id: "close-tab", label: Fili.tr("Close Tab"), hint: "Ctrl+W" }, { id: "detach-tab", label: Fili.tr("Move Tab to New Window"), enabled: win.actions["detach-tab"].on() }, { id: "separator", separator: true }, { id: "reveal", label: Fili.tr("Show in Casier") }]);
@@ -1312,10 +1468,22 @@ ApplicationWindow {
             return items;
         }
         function pageMenu(page) {
-            return [
+            const n = targetPages().length, many = n > 1;
+            const items = [
                 { id: "bookmark-page:" + page, label: marks.includes(page) ? Fili.tr("Remove Bookmark") : Fili.tr("Bookmark This Page") },
                 { id: "copy-page-text:" + page, label: Fili.tr("Copy Text of the Page") }
             ];
+            if (doc.editable)
+                items.push({ id: "separator1", separator: true },
+                    { id: "rotate-left", label: Fili.tr("Rotate Left"), hint: "Ctrl+L" },
+                    { id: "rotate-right", label: Fili.tr("Rotate Right"), hint: "Ctrl+R" },
+                    { id: "insert-pages", label: Fili.tr("Insert Pages from File…") },
+                    { id: "extract-pages", label: many ? Fili.tr("Extract %1 Pages…").replace("%1", n) : Fili.tr("Extract Page…") },
+                    { id: "separator2", separator: true },
+                    { id: "delete-pages", label: many ? Fili.tr("Delete %1 Pages").replace("%1", n) : Fili.tr("Delete Page"), hint: "Ctrl+Backspace", enabled: actions["delete-pages"].on() });
+            else
+                items.push({ id: "extract-pages", label: Fili.tr("Extract Page…") });
+            return items;
         }
         FiliMenu {
             id: menu
@@ -1343,7 +1511,7 @@ ApplicationWindow {
             id: shortcutsCard
             parent: win.contentItem
             groups: [
-                { title: Fili.tr("Documents"), rows: [["Ctrl+O", Fili.tr("Open…")], ["Ctrl+Shift+V", Fili.tr("New from Clipboard")], ["Ctrl+P", Fili.tr("Print…")], ["Ctrl+W", Fili.tr("Close Tab")], ["Ctrl+R", Fili.tr("Reload")]] },
+                { title: Fili.tr("Documents"), rows: [["Ctrl+O", Fili.tr("Open…")], ["Ctrl+Shift+V", Fili.tr("New from Clipboard")], ["Ctrl+P", Fili.tr("Print…")], ["Ctrl+W", Fili.tr("Close Tab")], ["Ctrl+Shift+R", Fili.tr("Reload")], ["Ctrl+S", Fili.tr("Save")]] },
                 { title: Fili.tr("Reading"), rows: [["Space / PgDown", Fili.tr("Next screen")], ["Home / End", Fili.tr("First / last page")], ["Ctrl+Alt+G", Fili.tr("Go to Page…")], ["Ctrl+D", Fili.tr("Bookmark This Page")], ["← / →", Fili.tr("Previous / next picture")], ["F5", Fili.tr("Slideshow")]] },
                 { title: Fili.tr("Zoom"), rows: [["Ctrl++ / Ctrl+-", Fili.tr("Zoom In / Out")], ["Ctrl+0", Fili.tr("Actual Size")], ["Ctrl+8", Fili.tr("Fit Width")], ["Ctrl+9", Fili.tr("Fit Page")], ["Ctrl+wheel", Fili.tr("Zoom around the pointer")]] },
                 { title: Fili.tr("Text"), rows: [["Ctrl+F", Fili.tr("Find")], ["Ctrl+G / Ctrl+Shift+G", Fili.tr("Next / previous")], ["Ctrl+C", Fili.tr("Copy")], ["Ctrl+A", Fili.tr("Select All")]] }
@@ -1423,8 +1591,6 @@ ApplicationWindow {
                 color: FiliTheme.textSecondary
             }
         }
-        // Saving comes with the edits (page operations, markup)
-        function saveCurrent() { return true; }
         FileDialog {
             id: openDialog
             title: Fili.tr("Open")
@@ -1436,13 +1602,63 @@ ApplicationWindow {
             }
         }
         FileDialog {
+            id: insertDialog
+            title: Fili.tr("Insert Pages from File")
+            fileMode: FileDialog.OpenFiles
+            nameFilters: [Fili.tr("Documents and pictures") + " (*.pdf *.epub *.cbz *.xps *.png *.jpg *.jpeg *.tif *.tiff *.bmp)", Fili.tr("All files") + " (*)"]
+            onAccepted: {
+                let at = win.targetPages().length > 0 ? win.targetPages().slice(-1)[0] + 1 : -1;
+                for (const u of selectedFiles) {
+                    const before = win.doc.pageCount;
+                    const err = win.doc.insertFile(decodeURIComponent(String(u).replace(/^file:\/\//, "")), at);
+                    if (err !== "") {
+                        win.notify(err, true);
+                        return;
+                    }
+                    if (at >= 0)
+                        at += win.doc.pageCount - before;
+                }
+                win.notify(Fili.tr("Pages inserted (Ctrl+Z to undo)"));
+            }
+        }
+        FileDialog {
             id: exportDialog
             fileMode: FileDialog.SaveFile
             onAccepted: {
                 const path = decodeURIComponent(String(selectedFile).replace(/^file:\/\//, ""));
-                const err = win.exportKind === "pdf" ? win.doc.exportPdf(path) : win.doc.exportClean(path);
-                win.notify(err === "" ? Fili.tr("Exported: %1").replace("%1", path.split("/").pop()) : err, err !== "");
+                const k = win.exportKind;
+                const err = k === "pdf" ? win.doc.exportPdf(path) : k === "clean" ? win.doc.exportClean(path) : k === "extract" ? win.doc.extractPages(JSON.stringify(win.targetPages()), path) : win.doc.saveAs(path);
+                const done = k === "save-as" ? Fili.tr("Saved as %1") : Fili.tr("Exported: %1");
+                win.notify(err === "" ? done.replace("%1", path.split("/").pop()) : err, err !== "");
             }
+        }
+    }
+
+    // The page being dragged from the sidebar: a small card under the pointer
+    Rectangle {
+        id: ghost
+        parent: frame
+        property int page: -1
+        property int docId: 0
+        visible: Drag.active
+        z: 400
+        width: 64
+        height: 80
+        radius: FiliTheme.radiusControl
+        color: FiliTheme.surface
+        border.width: 1
+        border.color: FiliTheme.accentColor
+        opacity: 0.9
+        Drag.keys: ["text/uri-list"]
+        Drag.hotSpot.x: width / 2
+        Drag.hotSpot.y: height / 2
+        Drag.source: ghost
+        Text {
+            anchors.centerIn: parent
+            text: ghost.page + 1
+            font.family: FiliTheme.font
+            font.pixelSize: FiliTheme.sizeTitle
+            color: FiliTheme.text
         }
     }
 
