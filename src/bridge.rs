@@ -351,6 +351,26 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "deleteAnnotation"]
         fn delete_annotation(self: Pin<&mut EpDocument>, page: i32, index: i32) -> bool;
+        // A text block clicked again with the Text tool: taken off the page while it is typed again. `placeText` then lays the
+        // new text down in the same step of Undo (or none, unchanged); `forgetReopen` when the typing ends with nothing
+        #[qinvokable]
+        #[cxx_name = "reopenText"]
+        fn reopen_text(self: Pin<&mut EpDocument>, page: i32, index: i32) -> bool;
+        #[qinvokable]
+        #[cxx_name = "placeText"]
+        fn place_text(
+            self: Pin<&mut EpDocument>,
+            page: i32,
+            points: &QString,
+            color: &QString,
+            text: &QString,
+            size: f64,
+            font: &QString,
+            align: i32,
+        ) -> bool;
+        #[qinvokable]
+        #[cxx_name = "forgetReopen"]
+        fn forget_reopen(self: Pin<&mut EpDocument>);
         // Removes for good what is under the redaction boxes (text, pictures, drawings); the number of pages changed
         #[qinvokable]
         #[cxx_name = "applyRedactions"]
@@ -912,6 +932,16 @@ pub struct EpDocumentRust {
     img_at: usize,
     // Counts the reductions asked (Reduce File Size): an older one still running stops
     reduce_gen: Arc<AtomicU64>,
+    // The text block being typed again: where it was, what it was, and the place of the undo journal right after it was taken
+    // off (anything edited since, and the block goes back the ordinary way)
+    reopened: Option<Reopened>,
+}
+
+struct Reopened {
+    page: i32,
+    index: i32,
+    pos: i32,
+    annot: crate::doc::mupdf::Annot,
 }
 
 impl Drop for EpDocumentRust {
@@ -1698,6 +1728,91 @@ impl qobject::EpDocument {
             })
             .collect();
         QString::from(&serde_json::to_string(&v).unwrap())
+    }
+
+    pub fn reopen_text(mut self: Pin<&mut Self>, page: i32, index: i32) -> bool {
+        if !self.editable {
+            return false;
+        }
+        let id = self.doc_id as u32;
+        let r = engine::call(move |mu| -> Result<_, String> {
+            let annot = mu.annots(id, page)?.get(index as usize).cloned().ok_or_else(|| "no such annotation".to_string())?;
+            mu.edit(id, "Edit text", |mu| mu.delete_annot(id, page, index))?;
+            Ok((annot, mu.journal_pos(id)))
+        });
+        self.as_mut().edited();
+        self.as_mut().rust_mut().annot_rev += 1;
+        self.as_mut().changed();
+        match r {
+            Ok((annot, pos)) => {
+                self.as_mut().rust_mut().reopened = Some(Reopened { page, index, pos, annot });
+                true
+            }
+            Err(e) => {
+                log::warn!("text block {index} of page {page}: {e}");
+                false
+            }
+        }
+    }
+
+    pub fn forget_reopen(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().reopened = None;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn place_text(
+        mut self: Pin<&mut Self>,
+        page: i32,
+        points: &QString,
+        color: &QString,
+        text: &QString,
+        size: f64,
+        font: &QString,
+        align: i32,
+    ) -> bool {
+        let reopened = self.as_mut().rust_mut().reopened.take();
+        let id = self.doc_id as u32;
+        let still = reopened.filter(|r| r.page == page && engine::call(move |mu| mu.journal_pos(id)) == r.pos);
+        let Some(r) = still else {
+            return text.to_string().trim().is_empty() || self.annotate(page, 7, points, color, 0.0, text, size, font, align);
+        };
+        // The block taken off when it was opened comes back by Undo, then the change is one step: the old block out, the new in
+        let pts: Vec<f32> =
+            serde_json::from_str::<Vec<f64>>(&points.to_string()).unwrap_or_default().into_iter().map(|v| v as f32).collect();
+        let rgb = rgb_of(&color.to_string());
+        let (text, font) = (text.to_string(), font.to_string());
+        let font = if ["Helv", "TiRo", "Cour"].contains(&font.as_str()) { font } else { "Helv".to_string() };
+        let a = &r.annot;
+        let near = |x: f32, y: f32| (x - y).abs() < 0.5;
+        let unchanged = text == a.contents
+            && font == a.font
+            && near(size as f32, a.size)
+            && rgb.iter().zip(a.rgb).all(|(x, y)| (x - y).abs() < 0.01)
+            && align == a.align
+            && pts.len() >= 2
+            && near(pts[0], a.rect[0])
+            && near(pts[1], a.rect[1]);
+        let index = r.index;
+        let result = engine::call(move |mu| -> Result<(), String> {
+            mu.undo(id, false)?;
+            if unchanged {
+                return Ok(());
+            }
+            mu.edit(id, "Edit text", |mu| {
+                mu.delete_annot(id, page, index)?;
+                if !text.trim().is_empty() && pts.len() >= 4 {
+                    mu.add_annot(id, page, 7, &pts, rgb, 1.0, 0.0, &text, size as f32, &font, align)?;
+                }
+                Ok(())
+            })
+        });
+        self.as_mut().edited();
+        self.as_mut().rust_mut().annot_rev += 1;
+        self.as_mut().changed();
+        if let Err(e) = &result {
+            log::warn!("text block {index} of page {page}: {e}");
+        }
+        result.is_ok()
     }
 
     pub fn delete_annotation(mut self: Pin<&mut Self>, page: i32, index: i32) -> bool {

@@ -21,7 +21,8 @@ Item {
         const hit = JSON.parse(m.host.doc.annotsOn(m.page)).find(a => a.type === 2 && p.x >= a.r[0] && p.x <= a.r[2] && p.y >= a.r[1] && p.y <= a.r[3]);
         if (hit) {
             m.host.takeTextStyle(hit.font, hit.size, hit.color, hit.align);
-            m.host.doc.deleteAnnotation(m.page, hit.index);
+            // Taken off while it is typed again: laid down in the same step of Undo as its removal
+            m.host.doc.reopenText(m.page, hit.index);
             placer.startWith(Qt.point(hit.r[0], hit.r[1]), hit.contents);
         } else
             placer.start(p);
@@ -42,6 +43,8 @@ Item {
         family: m.host.pdfFamily
         align: m.host.textAlign
         onCommitted: (text, w, h) => m.host.placeText(m.page, at.x, at.y, w, h, text, size, m.host.pdfFont, align)
+        // Emptied: a block opened again stays removed (that removal is its step of Undo)
+        onClosed: m.host.doc.forgetReopen()
     }
 
     Canvas {

@@ -21,6 +21,8 @@ Item {
     // Space between the edge of the box and the text, in units of the document (MuPDF's free text keeps a small margin)
     property real pad: 1
     signal committed(string text, real w, real h)
+    // The typing ended, with or without text (after `committed`)
+    signal closed()
     anchors.fill: parent
 
     function start(p) { startWith(p, ""); }
@@ -43,6 +45,7 @@ Item {
         if (text !== "")
             committed(text, (edit.contentWidth + 2 * pad * zoom) / zoom, (edit.contentHeight + 2 * pad * zoom) / zoom);
         edit.text = "";
+        closed();
     }
     // Back to the text after a choice in the Markup bar
     function refocus() {

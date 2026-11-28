@@ -813,7 +813,7 @@ ApplicationWindow {
     }
     // Text typed in place on a page of a PDF: a free text annotation of the size it had on screen
     function placeText(page, x, y, w, h, text, size, font, align) {
-        doc.annotate(page, 7, JSON.stringify([x, y, x + w, y + h]), markupColor, 0, text, size, font, align);
+        doc.placeText(page, JSON.stringify([x, y, x + w, y + h]), markupColor, text, size, font, align);
     }
     // Note and signature: placed where the click was
     function placeAt(tool, page, x, y) {

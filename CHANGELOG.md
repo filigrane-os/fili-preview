@@ -13,6 +13,8 @@
   Page sizes of a PDF are read from its page tree without loading the pages.
 - A text selection dragged to the top or bottom edge keeps growing while the view scrolls, the mouse held still (it only
   grew when the mouse moved). `ctl mark {\"tool\": \"select-edge\", ...}` drives it in tests.
+- A text block opened again and changed is one step of Undo (it was two: its removal, then the new block); opened and laid
+  down unchanged, it leaves no step at all.
 - Dialogs are drawn inside the window's frame, so `ctl grab` shows them (tests).
 
 ## 1.0.1

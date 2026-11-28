@@ -1076,6 +1076,20 @@ int ep_pdf_can(fz_context *ctx, fz_document *doc, int redo)
 	return r;
 }
 
+/* Position in the undo journal (the number of steps done), -1 on error: tells whether anything was done since */
+int ep_pdf_journal_pos(fz_context *ctx, fz_document *doc)
+{
+	int pos = -1;
+	fz_var(pos);
+	fz_try(ctx) {
+		int steps = 0;
+		pdf_document *pdf = as_pdf(ctx, doc);
+		pos = pdf->journal ? pdf_undoredo_state(ctx, pdf, &steps) : 0;
+	}
+	fz_catch(ctx) fail(ctx);
+	return pos;
+}
+
 int ep_pdf_step(fz_context *ctx, fz_document *doc, int redo)
 {
 	fz_try(ctx) {

@@ -143,6 +143,7 @@ unsafe extern "C" {
     fn ep_pdf_end(ctx: *mut FzContext, doc: *mut FzDocument, ok: c_int);
     fn ep_pdf_can(ctx: *mut FzContext, doc: *mut FzDocument, redo: c_int) -> c_int;
     fn ep_pdf_step(ctx: *mut FzContext, doc: *mut FzDocument, redo: c_int) -> c_int;
+    fn ep_pdf_journal_pos(ctx: *mut FzContext, doc: *mut FzDocument) -> c_int;
 }
 
 fn last_error() -> String {
@@ -561,6 +562,11 @@ impl Mu {
         self.doc(id).is_ok_and(|d| unsafe { ep_pdf_can(self.ctx, d, redo as c_int) } > 0)
     }
 
+    /// Steps done in the undo journal (-1: unknown): equal before and after means nothing was edited in between
+    pub fn journal_pos(&self, id: u32) -> i32 {
+        self.doc(id).map_or(-1, |d| unsafe { ep_pdf_journal_pos(self.ctx, d) })
+    }
+
     pub fn undo(&mut self, id: u32, redo: bool) -> Result<(), String> {
         let d = self.doc(id)?;
         self.check(unsafe { ep_pdf_step(self.ctx, d, redo as c_int) })
@@ -606,6 +612,27 @@ mod tests {
         // A picture is not a PDF: its page is loaded
         assert_eq!(mu.page_sizes(1).unwrap().len(), 1);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The journal position moves with each edit and back with Undo: what tells that nothing was edited between the reopening
+    /// of a text block and its new text
+    #[test]
+    fn journal_position_follows_edits() {
+        let mut mu = Mu::new().unwrap();
+        mu.new_pdf(1).unwrap();
+        let png = std::env::temp_dir().join(format!("epreuve-journal-{}.png", std::process::id()));
+        image::RgbImage::from_pixel(100, 100, image::Rgb([255, 255, 255])).save(&png).unwrap();
+        mu.open(2, &png.display().to_string()).unwrap();
+        mu.edit(1, "Add", |mu| mu.copy_page(1, -1, 2, 0)).unwrap();
+        let p0 = mu.journal_pos(1);
+        mu.edit(1, "Text", |mu| {
+            mu.add_annot(1, 0, 7, &[10.0, 10.0, 60.0, 30.0], [1.0, 0.0, 0.0], 1.0, 0.0, "Hi", 12.0, "Helv", 0).map(|_| ())
+        })
+        .unwrap();
+        assert_eq!(mu.journal_pos(1), p0 + 1);
+        mu.undo(1, false).unwrap();
+        assert_eq!(mu.journal_pos(1), p0);
+        std::fs::remove_file(png).unwrap();
     }
 
     /// `EPREUVE_BENCH=FILE cargo test --release bench_page_sizes -- --ignored --nocapture`
