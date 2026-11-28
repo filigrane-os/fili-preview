@@ -1,0 +1,279 @@
+{
+  "v": 1,
+  "app_id": "fili-preview",
+  "name": "Épreuve",
+  "program": "fili-preview",
+  "ctl": "fili-preview ctl --pid %pid",
+  "commands": [
+    {
+      "verb": "action",
+      "args": "NAME [ARG]",
+      "summary": "Run a command of the window (the same names as its menu)",
+      "reads": false
+    },
+    {
+      "verb": "state",
+      "summary": "JSON of the tabs, the file, page, zoom, layout, selection and search of the window",
+      "reads": true
+    },
+    {
+      "verb": "actions",
+      "summary": "JSON list of the action names and whether each is possible now",
+      "reads": true
+    },
+    {
+      "verb": "open",
+      "args": "FILE",
+      "summary": "Open a file in a new tab (or show the tab that has it)",
+      "reads": false
+    },
+    {
+      "verb": "page",
+      "args": "N",
+      "summary": "Show page N (1-based) of the current document",
+      "reads": false
+    },
+    {
+      "verb": "zoom",
+      "args": "fit-width|fit-page|actual|in|out|PERCENT",
+      "summary": "Zoom of the current document",
+      "reads": false
+    },
+    {
+      "verb": "search",
+      "args": "TEXT",
+      "summary": "Find TEXT in the current document (an empty text clears the search)",
+      "reads": false
+    },
+    {
+      "verb": "text",
+      "args": "[FROM [TO]]",
+      "summary": "The text of pages FROM..TO (1-based; default: the page shown) of the current document",
+      "reads": true
+    },
+    {
+      "verb": "grab",
+      "args": "FILE",
+      "summary": "Write a PNG picture of the window to FILE (tests)",
+      "reads": true
+    }
+  ],
+  "actions": [
+    {
+      "name": "about",
+      "label": "About Épreuve"
+    },
+    {
+      "name": "settings",
+      "label": "Settings…"
+    },
+    {
+      "name": "open",
+      "label": "Open…",
+      "keys": "Ctrl+O"
+    },
+    {
+      "name": "paste-new",
+      "label": "New from Clipboard",
+      "keys": "Ctrl+Shift+V"
+    },
+    {
+      "name": "close-tab",
+      "label": "Close Tab",
+      "keys": "Ctrl+W"
+    },
+    {
+      "name": "close",
+      "label": "Close Window",
+      "keys": "Ctrl+Q"
+    },
+    {
+      "name": "print",
+      "label": "Print…",
+      "keys": "Ctrl+P"
+    },
+    {
+      "name": "export-pdf",
+      "label": "Export as PDF…"
+    },
+    {
+      "name": "export-clean",
+      "label": "Export without Metadata…"
+    },
+    {
+      "name": "reveal",
+      "label": "Show in Casier"
+    },
+    {
+      "name": "copy",
+      "label": "Copy",
+      "keys": "Ctrl+C"
+    },
+    {
+      "name": "select-all",
+      "label": "Select All",
+      "keys": "Ctrl+A"
+    },
+    {
+      "name": "find",
+      "label": "Find…",
+      "keys": "Ctrl+F"
+    },
+    {
+      "name": "find-next",
+      "label": "Find Next",
+      "keys": "Ctrl+G"
+    },
+    {
+      "name": "find-previous",
+      "label": "Find Previous",
+      "keys": "Ctrl+Shift+G"
+    },
+    {
+      "name": "toggle-sidebar",
+      "label": "Sidebar",
+      "keys": "F9"
+    },
+    {
+      "name": "inspector",
+      "label": "Inspector",
+      "keys": "Ctrl+I"
+    },
+    {
+      "name": "zoom-in",
+      "label": "Zoom In",
+      "keys": "Ctrl++"
+    },
+    {
+      "name": "zoom-out",
+      "label": "Zoom Out",
+      "keys": "Ctrl+-"
+    },
+    {
+      "name": "zoom-actual",
+      "label": "Actual Size",
+      "keys": "Ctrl+0"
+    },
+    {
+      "name": "zoom-fit-width",
+      "label": "Fit Width",
+      "keys": "Ctrl+8"
+    },
+    {
+      "name": "zoom-fit-page",
+      "label": "Fit Page",
+      "keys": "Ctrl+9"
+    },
+    {
+      "name": "layout-continuous",
+      "label": "Continuous"
+    },
+    {
+      "name": "layout-two",
+      "label": "Two Pages"
+    },
+    {
+      "name": "layout-single",
+      "label": "Single Page"
+    },
+    {
+      "name": "slideshow",
+      "label": "Slideshow",
+      "keys": "F5"
+    },
+    {
+      "name": "next-page",
+      "label": "Next Page"
+    },
+    {
+      "name": "previous-page",
+      "label": "Previous Page"
+    },
+    {
+      "name": "first-page",
+      "label": "First Page",
+      "keys": "Home"
+    },
+    {
+      "name": "last-page",
+      "label": "Last Page",
+      "keys": "End"
+    },
+    {
+      "name": "go-to-page",
+      "label": "Go to Page…",
+      "keys": "Ctrl+Alt+G"
+    },
+    {
+      "name": "next-file",
+      "label": "Next Picture",
+      "keys": "Right"
+    },
+    {
+      "name": "previous-file",
+      "label": "Previous Picture",
+      "keys": "Left"
+    },
+    {
+      "name": "bookmark",
+      "label": "Bookmark This Page",
+      "keys": "Ctrl+D"
+    },
+    {
+      "name": "next-tab",
+      "label": "Next Tab",
+      "keys": "Ctrl+Tab"
+    },
+    {
+      "name": "previous-tab",
+      "label": "Previous Tab",
+      "keys": "Ctrl+Shift+Tab"
+    },
+    {
+      "name": "detach-tab",
+      "label": "Move Tab to New Window"
+    },
+    {
+      "name": "reload",
+      "label": "Reload",
+      "keys": "Ctrl+R"
+    },
+    {
+      "name": "unlock",
+      "label": "Unlock…"
+    },
+    {
+      "name": "toggle-header",
+      "label": "Show Header"
+    },
+    {
+      "name": "toggle-footer",
+      "label": "Show Status Bar"
+    },
+    {
+      "name": "attention"
+    },
+    {
+      "name": "attention-clear"
+    },
+    {
+      "name": "debug",
+      "label": "Debug Logs",
+      "keys": "Ctrl+Shift+L"
+    },
+    {
+      "name": "toggle-window-buttons",
+      "label": "Show Window Buttons"
+    },
+    {
+      "name": "window-actions",
+      "label": "Window Actions…",
+      "keys": "Ctrl+Shift+W"
+    },
+    {
+      "name": "shortcuts",
+      "label": "Keyboard Shortcuts",
+      "keys": "F1"
+    }
+  ]
+}

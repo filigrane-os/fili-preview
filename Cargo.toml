@@ -1,0 +1,46 @@
+[package]
+name = "fili-preview"
+version = "0.1.0"
+edition = "2024"
+description = "Épreuve (fili-preview): the document and image viewer of Filigrane (PDF, EPUB, comics, images, text), on MuPDF, in a Qt Quick window like Casier"
+license = "AGPL-3.0-or-later"
+build = "build.rs"
+
+[dependencies]
+cxx = "1.0.205"
+cxx-qt = "0.10.0"
+cxx-qt-lib = { version = "0.10.0", features = ["qt_gui", "qt_qml"] }
+# Back to a tag once fili-ui 0.8.0 is released (the icons of a document viewer)
+fili-ui = { path = "../fili-ui" }
+env_logger = { version = "0.11", default-features = false }
+libc = "0.2.191"
+log = "0.4"
+serde_json = "1"
+# Source code highlighted with the grammars it carries (pure Rust regular expressions, no Oniguruma)
+syntect = { version = "5", default-features = false, features = ["default-syntaxes", "regex-fancy", "parsing"] }
+# EXIF of photos (Inspector: camera, date, GPS position)
+kamadak-exif = "0.6"
+# Image operations (crop, turn, resize, blur, pixelate) and their export; the formats Qt alone reads (AVIF, HEIC, JPEG XL) are
+# decoded by Qt
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "tiff", "bmp", "ico"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# `make dev`: no link-time optimisation, several code generation units and incremental compilation, so that a change of the
+# application rebuilds in a fraction of the release time
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
+debug = 0
+
+[build-dependencies]
+cc = "1"
+cxx-qt-build = "0.10.0"

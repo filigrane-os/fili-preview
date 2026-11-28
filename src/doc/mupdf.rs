@@ -1,0 +1,492 @@
+// Rust side of the MuPDF shim (src/doc/mupdf_shim.c): the raw declarations, and `Mu`, which owns one MuPDF context and the
+// documents opened in it. A context belongs to one thread: `Mu` lives on the worker of src/doc/engine.rs and never leaves it.
+use std::collections::HashMap;
+use std::ffi::{CStr, CString, c_char, c_float, c_int, c_void};
+
+#[repr(C)]
+struct FzContext(c_void);
+#[repr(C)]
+struct FzDocument(c_void);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawChar {
+    c: c_int,
+    line: c_int,
+    x0: c_float,
+    y0: c_float,
+    x1: c_float,
+    y1: c_float,
+}
+
+#[repr(C)]
+struct RawOutline {
+    level: c_int,
+    page: c_int,
+    y: c_float,
+    title: *mut c_char,
+    uri: *mut c_char,
+}
+
+#[repr(C)]
+struct RawLink {
+    x0: c_float,
+    y0: c_float,
+    x1: c_float,
+    y1: c_float,
+    page: c_int,
+    y: c_float,
+    uri: *mut c_char,
+}
+
+#[repr(C)]
+struct RawAnnot {
+    kind: c_int,
+    x0: c_float,
+    y0: c_float,
+    x1: c_float,
+    y1: c_float,
+    contents: *mut c_char,
+}
+
+#[repr(C)]
+struct RawWidget {
+    kind: c_int,
+    x0: c_float,
+    y0: c_float,
+    x1: c_float,
+    y1: c_float,
+    name: *mut c_char,
+    value: *mut c_char,
+    options: *mut c_char,
+}
+
+unsafe extern "C" {
+    fn ep_last_error() -> *const c_char;
+    fn ep_free(p: *mut c_void);
+    fn ep_version() -> *const c_char;
+    fn ep_new_context() -> *mut FzContext;
+    fn ep_drop_context(ctx: *mut FzContext);
+    fn ep_open(ctx: *mut FzContext, path: *const c_char, w: c_float, h: c_float, em: c_float) -> *mut FzDocument;
+    fn ep_new_pdf(ctx: *mut FzContext) -> *mut FzDocument;
+    fn ep_drop_doc(ctx: *mut FzContext, doc: *mut FzDocument);
+    fn ep_relayout(ctx: *mut FzContext, doc: *mut FzDocument, w: c_float, h: c_float, em: c_float) -> c_int;
+    fn ep_needs_password(ctx: *mut FzContext, doc: *mut FzDocument) -> c_int;
+    fn ep_authenticate(ctx: *mut FzContext, doc: *mut FzDocument, password: *const c_char) -> c_int;
+    fn ep_count(ctx: *mut FzContext, doc: *mut FzDocument) -> c_int;
+    fn ep_is_pdf(ctx: *mut FzContext, doc: *mut FzDocument) -> c_int;
+    fn ep_page_bounds(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int, out: *mut c_float) -> c_int;
+    fn ep_metadata(ctx: *mut FzContext, doc: *mut FzDocument, key: *const c_char) -> *mut c_char;
+    fn ep_render(
+        ctx: *mut FzContext,
+        doc: *mut FzDocument,
+        number: c_int,
+        scale: c_float,
+        rotate: c_int,
+        cx: c_int,
+        cy: c_int,
+        cw: c_int,
+        ch: c_int,
+        w: *mut c_int,
+        h: *mut c_int,
+    ) -> *mut u8;
+    fn ep_chars(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int, n: *mut c_int) -> *mut RawChar;
+    fn ep_outline_entries(ctx: *mut FzContext, doc: *mut FzDocument, n: *mut c_int) -> *mut RawOutline;
+    fn ep_free_outline(v: *mut RawOutline, n: c_int);
+    fn ep_links(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int, n: *mut c_int) -> *mut RawLink;
+    fn ep_free_links(v: *mut RawLink, n: c_int);
+    fn ep_pdf_rotate(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int, delta: c_int) -> c_int;
+    fn ep_pdf_delete(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int) -> c_int;
+    fn ep_pdf_rearrange(ctx: *mut FzContext, doc: *mut FzDocument, count: c_int, pages: *const c_int) -> c_int;
+    fn ep_pdf_graft(ctx: *mut FzContext, dst: *mut FzDocument, to: c_int, src: *mut FzDocument, from: c_int) -> c_int;
+    fn ep_pdf_add_rendered(ctx: *mut FzContext, dst: *mut FzDocument, to: c_int, src: *mut FzDocument, from: c_int) -> c_int;
+    fn ep_pdf_unsaved(ctx: *mut FzContext, doc: *mut FzDocument) -> c_int;
+    fn ep_pdf_save(ctx: *mut FzContext, doc: *mut FzDocument, path: *const c_char, clean: c_int, strip: c_int) -> c_int;
+    fn ep_write_pdf(ctx: *mut FzContext, doc: *mut FzDocument, path: *const c_char) -> c_int;
+    fn ep_annot_add(
+        ctx: *mut FzContext,
+        doc: *mut FzDocument,
+        number: c_int,
+        kind: c_int,
+        pts: *const c_float,
+        n: c_int,
+        rgb: *const c_float,
+        opacity: c_float,
+        width: c_float,
+        text: *const c_char,
+        size: c_float,
+    ) -> c_int;
+    fn ep_annots(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int, n: *mut c_int) -> *mut RawAnnot;
+    fn ep_free_annots(v: *mut RawAnnot, n: c_int);
+    fn ep_annot_delete(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int, index: c_int) -> c_int;
+    fn ep_apply_redactions(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int) -> c_int;
+    fn ep_widgets(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int, n: *mut c_int) -> *mut RawWidget;
+    fn ep_free_widgets(v: *mut RawWidget, n: c_int);
+    fn ep_widget_set(ctx: *mut FzContext, doc: *mut FzDocument, number: c_int, index: c_int, value: *const c_char) -> c_int;
+}
+
+fn last_error() -> String {
+    // SAFETY: the shim keeps a NUL-terminated thread-local buffer
+    unsafe { CStr::from_ptr(ep_last_error()) }.to_string_lossy().into_owned()
+}
+
+fn owned(p: *mut c_char) -> Option<String> {
+    if p.is_null() {
+        return None;
+    }
+    // SAFETY: a malloc'd NUL-terminated string of the shim, freed here once
+    let s = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+    unsafe { ep_free(p.cast()) };
+    Some(s)
+}
+
+fn text_of(p: *const c_char) -> String {
+    if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
+}
+
+fn c_string(s: &str) -> Result<CString, String> {
+    CString::new(s).map_err(|_| "a path or text holds a NUL byte".to_string())
+}
+
+pub fn version() -> String {
+    text_of(unsafe { ep_version() })
+}
+
+/// Size of the pages of a reflowable document (EPUB, FB2): points, as a small book page; text size in points
+pub const REFLOW: (f32, f32, f32) = (400.0, 600.0, 11.0);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Char {
+    pub c: char,
+    pub line: i32,
+    pub rect: [f32; 4],
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutlineEntry {
+    pub level: i32,
+    pub page: i32,
+    pub y: f32,
+    pub title: String,
+    pub uri: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Link {
+    pub rect: [f32; 4],
+    pub page: i32,
+    pub y: f32,
+    pub uri: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Annot {
+    pub kind: i32,
+    pub rect: [f32; 4],
+    pub contents: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Widget {
+    pub kind: i32,
+    pub rect: [f32; 4],
+    pub name: String,
+    pub value: String,
+    pub options: Vec<String>,
+}
+
+pub struct Pixels {
+    pub w: i32,
+    pub h: i32,
+    pub data: Vec<u8>,
+}
+
+/// One MuPDF context and its documents, by number
+pub struct Mu {
+    ctx: *mut FzContext,
+    docs: HashMap<u32, *mut FzDocument>,
+}
+
+impl Drop for Mu {
+    fn drop(&mut self) {
+        for (_, d) in self.docs.drain() {
+            unsafe { ep_drop_doc(self.ctx, d) };
+        }
+        unsafe { ep_drop_context(self.ctx) };
+    }
+}
+
+impl Mu {
+    pub fn new() -> Result<Mu, String> {
+        let ctx = unsafe { ep_new_context() };
+        if ctx.is_null() { Err(last_error()) } else { Ok(Mu { ctx, docs: HashMap::new() }) }
+    }
+
+    fn doc(&self, id: u32) -> Result<*mut FzDocument, String> {
+        self.docs.get(&id).copied().ok_or_else(|| format!("no document {id}"))
+    }
+
+    fn check(&self, r: c_int) -> Result<(), String> {
+        if r < 0 { Err(last_error()) } else { Ok(()) }
+    }
+
+    pub fn open(&mut self, id: u32, path: &str) -> Result<(), String> {
+        let p = c_string(path)?;
+        let (w, h, em) = REFLOW;
+        let d = unsafe { ep_open(self.ctx, p.as_ptr(), w, h, em) };
+        if d.is_null() {
+            return Err(last_error());
+        }
+        if let Some(old) = self.docs.insert(id, d) {
+            unsafe { ep_drop_doc(self.ctx, old) };
+        }
+        Ok(())
+    }
+
+    pub fn new_pdf(&mut self, id: u32) -> Result<(), String> {
+        let d = unsafe { ep_new_pdf(self.ctx) };
+        if d.is_null() {
+            return Err(last_error());
+        }
+        if let Some(old) = self.docs.insert(id, d) {
+            unsafe { ep_drop_doc(self.ctx, old) };
+        }
+        Ok(())
+    }
+
+    pub fn close(&mut self, id: u32) {
+        if let Some(d) = self.docs.remove(&id) {
+            unsafe { ep_drop_doc(self.ctx, d) };
+        }
+    }
+
+    pub fn relayout(&mut self, id: u32, w: f32, h: f32, em: f32) -> Result<(), String> {
+        let d = self.doc(id)?;
+        self.check(unsafe { ep_relayout(self.ctx, d, w, h, em) })
+    }
+
+    pub fn needs_password(&self, id: u32) -> Result<bool, String> {
+        let d = self.doc(id)?;
+        let r = unsafe { ep_needs_password(self.ctx, d) };
+        self.check(r).map(|_| r > 0)
+    }
+
+    pub fn authenticate(&self, id: u32, password: &str) -> Result<bool, String> {
+        let d = self.doc(id)?;
+        let p = c_string(password)?;
+        let r = unsafe { ep_authenticate(self.ctx, d, p.as_ptr()) };
+        self.check(r).map(|_| r > 0)
+    }
+
+    pub fn count(&self, id: u32) -> Result<i32, String> {
+        let d = self.doc(id)?;
+        let n = unsafe { ep_count(self.ctx, d) };
+        self.check(n).map(|_| n)
+    }
+
+    pub fn is_pdf(&self, id: u32) -> bool {
+        self.doc(id).is_ok_and(|d| unsafe { ep_is_pdf(self.ctx, d) } != 0)
+    }
+
+    pub fn bounds(&self, id: u32, page: i32) -> Result<[f32; 4], String> {
+        let d = self.doc(id)?;
+        let mut out = [0f32; 4];
+        self.check(unsafe { ep_page_bounds(self.ctx, d, page, out.as_mut_ptr()) }).map(|_| out)
+    }
+
+    pub fn metadata(&self, id: u32, key: &str) -> Option<String> {
+        let d = self.doc(id).ok()?;
+        let k = c_string(key).ok()?;
+        owned(unsafe { ep_metadata(self.ctx, d, k.as_ptr()) })
+    }
+
+    /// The page at `scale` pixels per point; `clip` = (x, y, w, h) in pixels of the whole page, or the whole page
+    pub fn render(&self, id: u32, page: i32, scale: f32, clip: Option<(i32, i32, i32, i32)>) -> Result<Pixels, String> {
+        let d = self.doc(id)?;
+        let (cx, cy, cw, ch) = clip.unwrap_or((0, 0, 0, 0));
+        let (mut w, mut h) = (0, 0);
+        let p = unsafe { ep_render(self.ctx, d, page, scale, 0, cx, cy, cw, ch, &mut w, &mut h) };
+        if p.is_null() {
+            return Err(last_error());
+        }
+        let len = (w as usize) * (h as usize) * 4;
+        // SAFETY: the shim returns w * h * 4 malloc'd bytes, copied then freed once
+        let data = unsafe { std::slice::from_raw_parts(p, len) }.to_vec();
+        unsafe { ep_free(p.cast()) };
+        Ok(Pixels { w, h, data })
+    }
+
+    pub fn chars(&self, id: u32, page: i32) -> Result<Vec<Char>, String> {
+        let d = self.doc(id)?;
+        let mut n = 0;
+        let p = unsafe { ep_chars(self.ctx, d, page, &mut n) };
+        if p.is_null() {
+            return Err(last_error());
+        }
+        let raw = unsafe { std::slice::from_raw_parts(p, n as usize) };
+        let out = raw
+            .iter()
+            .map(|r| Char { c: char::from_u32(r.c as u32).unwrap_or('\u{fffd}'), line: r.line, rect: [r.x0, r.y0, r.x1, r.y1] })
+            .collect();
+        unsafe { ep_free(p.cast()) };
+        Ok(out)
+    }
+
+    pub fn outline(&self, id: u32) -> Result<Vec<OutlineEntry>, String> {
+        let d = self.doc(id)?;
+        let mut n = 0;
+        let p = unsafe { ep_outline_entries(self.ctx, d, &mut n) };
+        if p.is_null() {
+            return Ok(Vec::new());
+        }
+        let raw = unsafe { std::slice::from_raw_parts(p, n as usize) };
+        let out = raw
+            .iter()
+            .map(|r| OutlineEntry { level: r.level, page: r.page, y: r.y, title: text_of(r.title), uri: text_of(r.uri) })
+            .collect();
+        unsafe { ep_free_outline(p, n) };
+        Ok(out)
+    }
+
+    pub fn links(&self, id: u32, page: i32) -> Result<Vec<Link>, String> {
+        let d = self.doc(id)?;
+        let mut n = 0;
+        let p = unsafe { ep_links(self.ctx, d, page, &mut n) };
+        if p.is_null() {
+            return Err(last_error());
+        }
+        let raw = unsafe { std::slice::from_raw_parts(p, n as usize) };
+        let out =
+            raw.iter().map(|r| Link { rect: [r.x0, r.y0, r.x1, r.y1], page: r.page, y: r.y, uri: text_of(r.uri) }).collect();
+        unsafe { ep_free_links(p, n) };
+        Ok(out)
+    }
+
+    pub fn rotate_page(&mut self, id: u32, page: i32, delta: i32) -> Result<(), String> {
+        let d = self.doc(id)?;
+        self.check(unsafe { ep_pdf_rotate(self.ctx, d, page, delta) })
+    }
+
+    pub fn delete_page(&mut self, id: u32, page: i32) -> Result<(), String> {
+        let d = self.doc(id)?;
+        self.check(unsafe { ep_pdf_delete(self.ctx, d, page) })
+    }
+
+    pub fn rearrange(&mut self, id: u32, pages: &[i32]) -> Result<(), String> {
+        let d = self.doc(id)?;
+        self.check(unsafe { ep_pdf_rearrange(self.ctx, d, pages.len() as c_int, pages.as_ptr()) })
+    }
+
+    /// Copies page `from` of document `src` into `dst` at `to` (-1: the end): grafted from a PDF, redrawn from anything else
+    pub fn copy_page(&mut self, dst: u32, to: i32, src: u32, from: i32) -> Result<(), String> {
+        let (d, s) = (self.doc(dst)?, self.doc(src)?);
+        let r = if self.is_pdf(src) {
+            unsafe { ep_pdf_graft(self.ctx, d, to, s, from) }
+        } else {
+            unsafe { ep_pdf_add_rendered(self.ctx, d, to, s, from) }
+        };
+        self.check(r)
+    }
+
+    pub fn unsaved(&self, id: u32) -> bool {
+        self.doc(id).is_ok_and(|d| unsafe { ep_pdf_unsaved(self.ctx, d) } != 0)
+    }
+
+    pub fn save_pdf(&mut self, id: u32, path: &str, clean: bool, strip: bool) -> Result<(), String> {
+        let d = self.doc(id)?;
+        let p = c_string(path)?;
+        self.check(unsafe { ep_pdf_save(self.ctx, d, p.as_ptr(), clean as c_int, strip as c_int) })
+    }
+
+    pub fn write_pdf(&mut self, id: u32, path: &str) -> Result<(), String> {
+        let d = self.doc(id)?;
+        let p = c_string(path)?;
+        self.check(unsafe { ep_write_pdf(self.ctx, d, p.as_ptr()) })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_annot(
+        &mut self,
+        id: u32,
+        page: i32,
+        kind: i32,
+        points: &[f32],
+        rgb: [f32; 3],
+        opacity: f32,
+        width: f32,
+        text: &str,
+        size: f32,
+    ) -> Result<i32, String> {
+        let d = self.doc(id)?;
+        let t = c_string(text)?;
+        let r = unsafe {
+            ep_annot_add(
+                self.ctx,
+                d,
+                page,
+                kind,
+                points.as_ptr(),
+                (points.len() / 2) as c_int,
+                rgb.as_ptr(),
+                opacity,
+                width,
+                t.as_ptr(),
+                size,
+            )
+        };
+        self.check(r).map(|_| r)
+    }
+
+    pub fn annots(&self, id: u32, page: i32) -> Result<Vec<Annot>, String> {
+        let d = self.doc(id)?;
+        let mut n = 0;
+        let p = unsafe { ep_annots(self.ctx, d, page, &mut n) };
+        if p.is_null() {
+            return if n == 0 { Ok(Vec::new()) } else { Err(last_error()) };
+        }
+        let raw = unsafe { std::slice::from_raw_parts(p, n as usize) };
+        let out =
+            raw.iter().map(|r| Annot { kind: r.kind, rect: [r.x0, r.y0, r.x1, r.y1], contents: text_of(r.contents) }).collect();
+        unsafe { ep_free_annots(p, n) };
+        Ok(out)
+    }
+
+    pub fn delete_annot(&mut self, id: u32, page: i32, index: i32) -> Result<(), String> {
+        let d = self.doc(id)?;
+        self.check(unsafe { ep_annot_delete(self.ctx, d, page, index) })
+    }
+
+    pub fn apply_redactions(&mut self, id: u32, page: i32) -> Result<(), String> {
+        let d = self.doc(id)?;
+        self.check(unsafe { ep_apply_redactions(self.ctx, d, page) })
+    }
+
+    pub fn widgets(&self, id: u32, page: i32) -> Result<Vec<Widget>, String> {
+        let d = self.doc(id)?;
+        let mut n = 0;
+        let p = unsafe { ep_widgets(self.ctx, d, page, &mut n) };
+        if p.is_null() {
+            return if n == 0 { Ok(Vec::new()) } else { Err(last_error()) };
+        }
+        let raw = unsafe { std::slice::from_raw_parts(p, n as usize) };
+        let out = raw
+            .iter()
+            .map(|r| Widget {
+                kind: r.kind,
+                rect: [r.x0, r.y0, r.x1, r.y1],
+                name: text_of(r.name),
+                value: text_of(r.value),
+                options: text_of(r.options).lines().map(String::from).filter(|s| !s.is_empty()).collect(),
+            })
+            .collect();
+        unsafe { ep_free_widgets(p, n) };
+        Ok(out)
+    }
+
+    /// Sets a text or choice field; `None` toggles a check box or radio button
+    pub fn set_widget(&mut self, id: u32, page: i32, index: i32, value: Option<&str>) -> Result<(), String> {
+        let d = self.doc(id)?;
+        let v = value.map(c_string).transpose()?;
+        self.check(unsafe { ep_widget_set(self.ctx, d, page, index, v.as_ref().map_or(std::ptr::null(), |v| v.as_ptr())) })
+    }
+}

@@ -1,0 +1,12 @@
+Épreuve (fili-preview) links MuPDF, as packaged by Void Linux (mupdf-devel), statically into its binary.
+
+MuPDF: Copyright (C) 2004-2025 Artifex Software, Inc. <https://mupdf.com>
+Licensed under the GNU Affero General Public License, version 3 or later (the text is in LICENSE next to this file).
+Source: https://mupdf.com/releases and https://git.ghostscript.com/?p=mupdf.git
+
+The static library of MuPDF also holds the third-party libraries it is built with (each under its own free licence):
+FreeType (FTL or GPL-2.0), HarfBuzz (MIT), LCMS2 (MIT), Gumbo (Apache-2.0), MuJS (ISC), Extract (AGPL-3.0),
+Brotli (MIT), cmark (BSD-2-Clause), zxing-cpp (Apache-2.0), zlib (Zlib), the Noto, Droid, Source Han, Charis SIL and Nimbus
+fonts (OFL-1.1, Apache-2.0, AGPL-3.0 with font exception). libjpeg, OpenJPEG and jbig2dec are the shared libraries of the system.
+
+The source of Épreuve itself, and so of the whole program, is at https://github.com/filigrane-os/fili-preview.

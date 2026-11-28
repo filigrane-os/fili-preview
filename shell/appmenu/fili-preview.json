@@ -1,0 +1,275 @@
+{
+  "name": "Épreuve",
+  "app": [
+    {
+      "label": "About Épreuve",
+      "exec": "fili-preview ctl --pid %pid action about"
+    },
+    {
+      "label": "Settings…",
+      "exec": "fili-preview ctl --pid %pid action settings"
+    },
+    {
+      "label": "Keyboard Shortcuts",
+      "exec": "fili-preview ctl --pid %pid action shortcuts",
+      "keys": "F1"
+    }
+  ],
+  "window": [
+    {
+      "label": "Window Actions…",
+      "exec": "fili-preview ctl --pid %pid action window-actions",
+      "keys": "Ctrl+Shift+W"
+    },
+    {
+      "label": "Show Window Buttons",
+      "exec": "fili-preview ctl --pid %pid action toggle-window-buttons"
+    },
+    {
+      "label": "Show Header",
+      "exec": "fili-preview ctl --pid %pid action toggle-header"
+    },
+    {
+      "label": "Show Status Bar",
+      "exec": "fili-preview ctl --pid %pid action toggle-footer"
+    },
+    {
+      "sep": true
+    },
+    {
+      "label": "Next Tab",
+      "exec": "fili-preview ctl --pid %pid action next-tab",
+      "keys": "Ctrl+Tab"
+    },
+    {
+      "label": "Previous Tab",
+      "exec": "fili-preview ctl --pid %pid action previous-tab",
+      "keys": "Ctrl+Shift+Tab"
+    },
+    {
+      "label": "Move Tab to New Window",
+      "exec": "fili-preview ctl --pid %pid action detach-tab"
+    }
+  ],
+  "menus": [
+    {
+      "label": "File",
+      "children": [
+        {
+          "label": "Open…",
+          "exec": "fili-preview ctl --pid %pid action open",
+          "keys": "Ctrl+O"
+        },
+        {
+          "label": "New from Clipboard",
+          "exec": "fili-preview ctl --pid %pid action paste-new",
+          "keys": "Ctrl+Shift+V"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Export as PDF…",
+          "exec": "fili-preview ctl --pid %pid action export-pdf"
+        },
+        {
+          "label": "Export without Metadata…",
+          "exec": "fili-preview ctl --pid %pid action export-clean"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Print…",
+          "exec": "fili-preview ctl --pid %pid action print",
+          "keys": "Ctrl+P"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Show in Casier",
+          "exec": "fili-preview ctl --pid %pid action reveal"
+        },
+        {
+          "label": "Reload",
+          "exec": "fili-preview ctl --pid %pid action reload",
+          "keys": "Ctrl+R"
+        },
+        {
+          "label": "Unlock…",
+          "exec": "fili-preview ctl --pid %pid action unlock"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Close Tab",
+          "exec": "fili-preview ctl --pid %pid action close-tab",
+          "keys": "Ctrl+W"
+        },
+        {
+          "label": "Close Window",
+          "exec": "fili-preview ctl --pid %pid action close",
+          "keys": "Ctrl+Q"
+        }
+      ]
+    },
+    {
+      "label": "Edit",
+      "children": [
+        {
+          "label": "Copy",
+          "exec": "fili-preview ctl --pid %pid action copy",
+          "keys": "Ctrl+C"
+        },
+        {
+          "label": "Select All",
+          "exec": "fili-preview ctl --pid %pid action select-all",
+          "keys": "Ctrl+A"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Find…",
+          "exec": "fili-preview ctl --pid %pid action find",
+          "keys": "Ctrl+F"
+        },
+        {
+          "label": "Find Next",
+          "exec": "fili-preview ctl --pid %pid action find-next",
+          "keys": "Ctrl+G"
+        },
+        {
+          "label": "Find Previous",
+          "exec": "fili-preview ctl --pid %pid action find-previous",
+          "keys": "Ctrl+Shift+G"
+        }
+      ]
+    },
+    {
+      "label": "View",
+      "children": [
+        {
+          "label": "Sidebar",
+          "exec": "fili-preview ctl --pid %pid action toggle-sidebar",
+          "keys": "F9"
+        },
+        {
+          "label": "Inspector",
+          "exec": "fili-preview ctl --pid %pid action inspector",
+          "keys": "Ctrl+I"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Zoom In",
+          "exec": "fili-preview ctl --pid %pid action zoom-in",
+          "keys": "Ctrl++"
+        },
+        {
+          "label": "Zoom Out",
+          "exec": "fili-preview ctl --pid %pid action zoom-out",
+          "keys": "Ctrl+-"
+        },
+        {
+          "label": "Actual Size",
+          "exec": "fili-preview ctl --pid %pid action zoom-actual",
+          "keys": "Ctrl+0"
+        },
+        {
+          "label": "Fit Width",
+          "exec": "fili-preview ctl --pid %pid action zoom-fit-width",
+          "keys": "Ctrl+8"
+        },
+        {
+          "label": "Fit Page",
+          "exec": "fili-preview ctl --pid %pid action zoom-fit-page",
+          "keys": "Ctrl+9"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Continuous",
+          "exec": "fili-preview ctl --pid %pid action layout-continuous"
+        },
+        {
+          "label": "Two Pages",
+          "exec": "fili-preview ctl --pid %pid action layout-two"
+        },
+        {
+          "label": "Single Page",
+          "exec": "fili-preview ctl --pid %pid action layout-single"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Slideshow",
+          "exec": "fili-preview ctl --pid %pid action slideshow",
+          "keys": "F5"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Debug Logs",
+          "exec": "fili-preview ctl --pid %pid action debug",
+          "keys": "Ctrl+Shift+L"
+        }
+      ]
+    },
+    {
+      "label": "Go",
+      "children": [
+        {
+          "label": "Next Page",
+          "exec": "fili-preview ctl --pid %pid action next-page"
+        },
+        {
+          "label": "Previous Page",
+          "exec": "fili-preview ctl --pid %pid action previous-page"
+        },
+        {
+          "label": "First Page",
+          "exec": "fili-preview ctl --pid %pid action first-page",
+          "keys": "Home"
+        },
+        {
+          "label": "Last Page",
+          "exec": "fili-preview ctl --pid %pid action last-page",
+          "keys": "End"
+        },
+        {
+          "label": "Go to Page…",
+          "exec": "fili-preview ctl --pid %pid action go-to-page",
+          "keys": "Ctrl+Alt+G"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Next Picture",
+          "exec": "fili-preview ctl --pid %pid action next-file",
+          "keys": "Right"
+        },
+        {
+          "label": "Previous Picture",
+          "exec": "fili-preview ctl --pid %pid action previous-file",
+          "keys": "Left"
+        },
+        {
+          "sep": true
+        },
+        {
+          "label": "Bookmark This Page",
+          "exec": "fili-preview ctl --pid %pid action bookmark",
+          "keys": "Ctrl+D"
+        }
+      ]
+    }
+  ]
+}

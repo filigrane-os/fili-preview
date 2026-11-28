@@ -1,0 +1,1461 @@
+// Window of Épreuve (fili-preview): header (sidebar, zoom, Inspector, search, window buttons), sidebar (thumbnails, contents,
+// bookmarks; the pictures of the folder), tabs (one per open file), the view of the current file, the Inspector on the right and
+// a footer: the anatomy of every fili-* window (app-window.md of the filigrane-ui skill, Casier is the reference). Every command
+// is in `actions` below: the menu of the fili-bar (shell/appmenu/fili-preview.json) and `fili-preview ctl` run them by name.
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Dialogs
+import Fili.Epreuve
+import Fili.UI
+
+ApplicationWindow {
+    id: win
+    // The kit reads the theme through the application's object. Evaluated first: the tokens must be right from the first binding
+    readonly property bool kitReady: { FiliHost.backend = Fili; return true; }
+    FontLoader { source: "qrc:/qt/qml/Fili/Epreuve/fonts/Jost-Variable.ttf" }
+    FontLoader { source: "qrc:/qt/qml/Fili/Epreuve/fonts/JetBrainsMono-Variable.ttf" }
+    FontLoader { source: "qrc:/qt/qml/Fili/Epreuve/fonts/FiliIcons.ttf" }
+    width: 1100
+    height: 760
+    minimumWidth: 640
+    minimumHeight: 420
+    visible: true
+    color: FiliTheme.background
+    title: doc ? doc.title + (doc.dirty ? " •" : "") : "Épreuve"
+
+    // ---- Tabs -----------------------------------------------------------------------------------------------------
+    // Each tab: { doc: EpDocument, view: TabView }; the views live in `stage`, only the current one is visible
+    property var tabs: []
+    property int current: -1
+    readonly property var tab: current >= 0 && current < tabs.length ? tabs[current] : null
+    readonly property var doc: tab ? tab.doc : null
+    readonly property var view: tab ? tab.view : null
+    readonly property bool paged: view !== null && view.paged
+    readonly property bool hasPages: paged && doc.pageCount > 0 && !doc.locked
+    property int tabsRev: 0
+    readonly property var tabModel: { tabsRev; return tabs.map(t => ({ label: (t.doc.dirty ? "• " : "") + t.doc.title })); }
+    Component { id: docComp; EpDocument {} }
+    Component {
+        id: tabComp
+        TabView {
+            anchors.fill: parent
+            layout: win.layout
+            startZoom: win.startZoom
+            onLinkActivated: uri => Fili.openUrl(uri)
+            onContextRequested: (x, y) => menu.open(x, y, win.contextMenu())
+        }
+    }
+
+    function indexOfPath(path) { return tabs.findIndex(t => t.doc.path === path); }
+    // Opens a file in a new tab (or shows the tab that has it); false when Épreuve cannot show it
+    function openFile(path, quietly) {
+        if (path === "")
+            return false;
+        const at = indexOfPath(path);
+        if (at >= 0) {
+            select(at);
+            return true;
+        }
+        if (!Fili.exists(path) || Fili.kindOf(path) === "") {
+            if (!quietly)
+                notify(Fili.exists(path) ? Fili.tr("Épreuve cannot show this kind of file") : Fili.tr("No such file: %1").replace("%1", path), true);
+            return false;
+        }
+        const d = docComp.createObject(win);
+        d.open(path);
+        const v = tabComp.createObject(stage, { doc: d, visible: false });
+        v.pendingPage = d.kind === "paged" ? Fili.lastPage(path) : -1;
+        const t = { doc: d, view: v, reloadPending: false };
+        d.fileChanged.connect(() => win.changedOnDisk(t));
+        d.changed.connect(() => win.tabsRev++);
+        tabs = tabs.concat([t]);
+        select(tabs.length - 1);
+        if (d.locked)
+            passwordDialog.ask();
+        Fili.remember(path, Math.max(0, v.pendingPage));
+        return true;
+    }
+    function select(i) {
+        if (i < 0 || i >= tabs.length)
+            return;
+        for (let k = 0; k < tabs.length; k++)
+            tabs[k].view.visible = k === i;
+        current = i;
+        hitIndex = -1;
+        tabs[i].view.forceActiveFocus();
+        search.text = tabs[i].doc.query;
+    }
+    function closeTab(i, force) {
+        if (i < 0 || i >= tabs.length)
+            return;
+        const t = tabs[i];
+        if (t.doc.dirty && !force) {
+            select(i);
+            unsavedDialog.ask(i);
+            return;
+        }
+        Fili.remember(t.doc.path, t.view.currentPage);
+        t.doc.close();
+        t.view.destroy();
+        t.doc.destroy();
+        const next = tabs.slice();
+        next.splice(i, 1);
+        current = -1;
+        tabs = next;
+        if (tabs.length > 0)
+            select(Math.min(i, tabs.length - 1));
+    }
+    function moveTab(from, to) {
+        if (from === to || from < 0 || to < 0 || from >= tabs.length || to >= tabs.length)
+            return;
+        const t = tabs[current];
+        const next = tabs.slice();
+        next.splice(to, 0, next.splice(from, 1)[0]);
+        tabs = next;
+        current = tabs.indexOf(t);
+    }
+    // The tab becomes a window of its own (a new Épreuve process on the same file)
+    function detachTab(i) {
+        if (i < 0 || i >= tabs.length || tabs[i].doc.dirty)
+            return;
+        Fili.spawnWindow(tabs[i].doc.path);
+        closeTab(i, false);
+    }
+    function forget() {
+        for (const t of tabs)
+            Fili.remember(t.doc.path, t.view.currentPage);
+        Fili.publishContext("");
+    }
+    function quit() {
+        const dirty = tabs.findIndex(t => t.doc.dirty);
+        if (dirty >= 0) {
+            select(dirty);
+            unsavedDialog.ask(-2);
+            return;
+        }
+        forget();
+        Qt.quit();
+    }
+    onClosing: close => {
+        if (tabs.some(t => t.doc.dirty)) {
+            close.accepted = false;
+            quit();
+        } else
+            forget();
+    }
+
+    // ---- Settings and view state ----------------------------------------------------------------------------------
+    readonly property string settingLayout: ["continuous", "two", "single"].includes(Fili.setting("view", "layout")) ? Fili.setting("view", "layout") : "continuous"
+    property string layout: settingLayout
+    readonly property string startZoom: ["fit-width", "fit-page", "actual"].includes(Fili.setting("view", "zoom")) ? Fili.setting("view", "zoom") : "fit-width"
+    property bool sidebarOpen: Fili.uiState("sidebar") !== "" ? Fili.uiState("sidebar") === "1" : Fili.setting("view", "sidebar") !== "false"
+    onSidebarOpenChanged: Fili.setUiState("sidebar", sidebarOpen ? "1" : "0")
+    property bool inspectorOpen: false
+    property bool searchOpen: false
+    property bool slideshow: false
+    property bool showHeader: Fili.header()
+    property bool showFooter: Fili.footer()
+    property bool windowButtons: Fili.windowButtons()
+    // The app waits for the user (attentionText says why): header and footer take the accent colour (app-window.md)
+    property bool attentionOn: Fili.attention()
+    property string attentionText: ""
+    readonly property bool attending: attentionOn && attentionText !== ""
+    readonly property color onAccent: (0.299 * FiliTheme.accentColor.r + 0.587 * FiliTheme.accentColor.g + 0.114 * FiliTheme.accentColor.b) > 0.55 ? "#14181f" : "#ffffff"
+    function attend(text) { attentionText = text || Fili.tr("Needs your attention"); }
+    onActiveChanged: if (active) attentionText = ""
+    readonly property bool typing: search.hasFocus || pageField.activeFocus
+    readonly property bool headerShown: !slideshow && (showHeader || searchOpen || search.text !== "")
+    readonly property bool footerShown: !slideshow && (showFooter || notice !== "" || attending || (doc !== null && (doc.changedOnDisk || doc.searching)))
+    readonly property bool sidebarShown: sidebarOpen && !slideshow && view !== null && !view.textual
+    Connections {
+        target: Fili
+        function onThemeChanged() {
+            win.showHeader = Fili.header();
+            win.showFooter = Fili.footer();
+            win.attentionOn = Fili.attention();
+        }
+    }
+
+    // A notice of the footer: an error stays until clicked, the rest goes after a few seconds
+    property string notice: ""
+    property bool noticeError: false
+    function notify(text, error) {
+        notice = text;
+        noticeError = error === true;
+        noticeTimer.restart();
+    }
+    Timer { id: noticeTimer; interval: 4000; onTriggered: if (!win.noticeError) win.notice = "" }
+
+    // ---- Live reload ------------------------------------------------------------------------------------------------
+    // The file changed on disk: reload once the writer is done (200 ms without a new change), keeping page, zoom and scroll. A
+    // document with edits is not reloaded: the footer says the file changed.
+    function changedOnDisk(t) {
+        t.reloadPending = true;
+        reloadTimer.restart();
+    }
+    Timer {
+        id: reloadTimer
+        interval: 200
+        onTriggered: {
+            for (const t of win.tabs) {
+                if (!t.reloadPending)
+                    continue;
+                t.reloadPending = false;
+                if (t.doc.reload() && t === win.tab)
+                    win.notify(Fili.tr("Reloaded: the file changed on disk"));
+            }
+        }
+    }
+
+    // ---- Search -------------------------------------------------------------------------------------------------
+    property int hitIndex: -1
+    property int textHits: 0
+    readonly property int hitCount: !doc ? 0 : view && view.textual ? textHits : doc.hitCount
+    readonly property var currentHit: doc && hitIndex >= 0 && doc.searchRev >= 0 && !view.textual ? JSON.parse(doc.hit(hitIndex)) : null
+    onCurrentHitChanged: if (view) view.currentHit = currentHit
+    function openSearch() {
+        searchOpen = true;
+        search.forceActiveFocus();
+    }
+    function runSearch(text) {
+        if (!doc)
+            return;
+        hitIndex = -1;
+        if (view.textual) {
+            textHits = view.view.count(text);
+            if (text !== "")
+                view.view.find(text, false);
+            return;
+        }
+        doc.search(text);
+    }
+    function findNext(dir) {
+        if (!doc || search.text === "")
+            return;
+        if (view.textual) {
+            view.view.find(search.text, dir < 0);
+            return;
+        }
+        if (doc.hitCount === 0)
+            return;
+        // From the page on screen when nothing is shown yet
+        if (hitIndex < 0) {
+            let i = 0;
+            while (i < doc.hitCount && JSON.parse(doc.hit(i)).page < view.currentPage)
+                i++;
+            hitIndex = dir > 0 ? i % doc.hitCount : (i - 1 + doc.hitCount) % doc.hitCount;
+        } else
+            hitIndex = (hitIndex + dir + doc.hitCount) % doc.hitCount;
+        const h = JSON.parse(doc.hit(hitIndex));
+        view.reveal(h.page, h.r);
+    }
+    Connections {
+        target: win.doc
+        // The first place found is shown as soon as it is known
+        function onSearchChanged() {
+            if (win.hitIndex < 0 && win.doc.hitCount > 0 && search.text !== "" && !win.view.textual) {
+                win.findNext(1);
+            }
+        }
+    }
+
+    // The thumbnail of the page being read stays in view in the sidebar
+    readonly property int followPage: view && sidebarShown && hasPages ? view.currentPage : -1
+    onFollowPageChanged: Qt.callLater(followThumb)
+    function followThumb() {
+        const t = followPage >= 0 ? thumbs.itemAt(followPage) : null;
+        if (!t)
+            return;
+        const f = side.flick, top = t.topY, bottom = top + t.height;
+        if (top < f.contentY || bottom > f.contentY + f.height)
+            f.contentY = Math.max(0, Math.min(top - f.height / 3, f.contentHeight - f.height));
+    }
+
+    // ---- Context for the assistant (Mod+Y) ---------------------------------------------------------------------------
+    Timer {
+        id: contextTimer
+        interval: 300
+        onTriggered: {
+            if (!win.doc) {
+                Fili.publishContext("{}");
+                return;
+            }
+            const sel = win.view.textual && win.view.view ? win.view.view.selectedText : win.doc.selectedText;
+            Fili.publishContext(JSON.stringify({
+                location: win.doc.path, kind: win.doc.kind, page: win.view.currentPage + 1, page_count: win.doc.pageCount,
+                selection: sel, dirty: win.doc.dirty, tabs: win.tabs.map(t => t.doc.path)
+            }));
+        }
+    }
+    readonly property var contextKey: [doc ? doc.path : "", view ? view.currentPage : 0, doc ? doc.selectionRev : 0, doc ? doc.dirty : false, tabs.length]
+    onContextKeyChanged: contextTimer.restart()
+
+    // ---- Commands: the menu of the fili-bar and the assistant (fili-preview ctl) ---------------------------------------
+    readonly property var actions: ({
+        "about": { on: () => true, run: () => aboutCard.show() },
+        "settings": { on: () => true, run: () => Fili.openSettings() },
+        "open": { on: () => true, run: () => openDialog.open() },
+        "paste-new": { on: () => true, run: () => win.pasteNew() },
+        "close-tab": { on: () => win.tab !== null, run: () => win.closeTab(win.current, false) },
+        "close": { on: () => true, run: () => win.quit() },
+        "print": { on: () => win.view !== null && !win.view.textual, run: () => win.printDoc() },
+        "export-pdf": { on: () => win.view !== null && !win.view.textual, run: () => win.exportAs("pdf") },
+        "export-clean": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => win.exportAs("clean") },
+        "reveal": { on: () => win.doc !== null, run: () => Fili.reveal(win.doc.path) },
+        "copy": { on: () => win.doc !== null, run: () => win.copy() },
+        "select-all": { on: () => win.doc !== null, run: () => win.selectAll() },
+        "find": { on: () => win.doc !== null, run: () => win.openSearch() },
+        "find-next": { on: () => win.hitCount > 0, run: () => win.findNext(1) },
+        "find-previous": { on: () => win.hitCount > 0, run: () => win.findNext(-1) },
+        "toggle-sidebar": { on: () => win.view !== null && !win.view.textual, run: () => win.sidebarOpen = !win.sidebarOpen },
+        "inspector": { on: () => win.doc !== null, run: () => win.inspectorOpen = !win.inspectorOpen },
+        "zoom-in": { on: () => win.view !== null, run: () => win.view.zoomIn() },
+        "zoom-out": { on: () => win.view !== null, run: () => win.view.zoomOut() },
+        "zoom-actual": { on: () => win.view !== null, run: () => win.view.zoomActual() },
+        "zoom-fit-width": { on: () => win.view !== null && !win.view.textual, run: () => win.view.fitWidth() },
+        "zoom-fit-page": { on: () => win.view !== null && !win.view.textual, run: () => win.view.fitPage() },
+        "layout-continuous": { on: () => win.paged, run: () => win.layout = "continuous" },
+        "layout-two": { on: () => win.paged, run: () => win.layout = "two" },
+        "layout-single": { on: () => win.paged, run: () => win.layout = "single" },
+        "slideshow": { on: () => win.view !== null && !win.view.textual, run: () => win.setSlideshow(!win.slideshow) },
+        "next-page": { on: () => win.hasPages, run: () => win.view.nextPage() },
+        "previous-page": { on: () => win.hasPages, run: () => win.view.prevPage() },
+        "first-page": { on: () => win.hasPages, run: () => win.view.goTo(0, 0) },
+        "last-page": { on: () => win.hasPages, run: () => win.view.goTo(win.doc.pageCount - 1, 0) },
+        "go-to-page": { on: () => win.hasPages, run: () => win.askPage() },
+        "next-file": { on: () => win.view !== null && win.view.image, run: () => win.stepFile(1) },
+        "previous-file": { on: () => win.view !== null && win.view.image, run: () => win.stepFile(-1) },
+        "bookmark": { on: () => win.hasPages, run: () => win.toggleBookmark(win.view.currentPage) },
+        "next-tab": { on: () => win.tabs.length > 1, run: () => win.select((win.current + 1) % win.tabs.length) },
+        "previous-tab": { on: () => win.tabs.length > 1, run: () => win.select((win.current - 1 + win.tabs.length) % win.tabs.length) },
+        "detach-tab": { on: () => win.tab !== null && win.tabs.length > 1 && !win.doc.dirty, run: () => win.detachTab(win.current) },
+        "reload": { on: () => win.doc !== null, run: () => { if (win.doc.reload()) win.notify(Fili.tr("Reloaded")); } },
+        "unlock": { on: () => win.doc !== null && win.doc.locked, run: () => passwordDialog.ask() },
+        "toggle-header": { on: () => true, run: () => win.showHeader = !win.showHeader },
+        "toggle-footer": { on: () => true, run: () => win.showFooter = !win.showFooter },
+        "attention": { on: () => true, run: () => win.attend("") },
+        "attention-clear": { on: () => win.attentionText !== "", run: () => win.attentionText = "" },
+        "debug": { on: () => true, run: () => debug.open = !debug.open },
+        "toggle-window-buttons": { on: () => true, run: () => { win.windowButtons = !win.windowButtons; Fili.setWindowButtons(win.windowButtons); } },
+        "window-actions": { on: () => win.windowButtons, run: () => windowPanel.visible ? windowPanel.close() : windowPanel.open() },
+        "shortcuts": { on: () => true, run: () => shortcutsCard.open() }
+    })
+    function runAction(name) {
+        const a = actions[name];
+        if (!a)
+            return { ok: false, error: "unknown action: " + name + " (fili-preview ctl actions lists them)" };
+        if (!a.on())
+            return { ok: false, error: "action disabled now: " + name };
+        a.run();
+        return { ok: true };
+    }
+    function stateJson() {
+        return {
+            tabs: tabs.map(t => ({ path: t.doc.path, kind: t.doc.kind, title: t.doc.title, dirty: t.doc.dirty })),
+            current: current, path: doc ? doc.path : "", kind: doc ? doc.kind : "", page: view ? view.currentPage + 1 : 0,
+            page_count: doc ? doc.pageCount : 0, zoom: view ? Math.round(view.zoom * 100) : 0, fit: view ? view.fit : "",
+            layout: layout, selection: doc ? doc.selectedText : "", search: doc ? doc.query : "", hits: hitCount,
+            locked: doc ? doc.locked : false, dirty: doc ? doc.dirty : false, error: doc ? doc.error : "",
+            sidebar: sidebarShown, inspector: inspectorOpen, slideshow: slideshow
+        };
+    }
+    Connections {
+        target: Fili
+        function onCommand(id, verb, arg) {
+            let answer;
+            if (verb === "action")
+                answer = win.runAction(arg.split(" ")[0]);
+            else if (verb === "actions")
+                answer = { ok: true, actions: Object.keys(win.actions).map(n => ({ name: n, enabled: win.actions[n].on() })) };
+            else if (verb === "state")
+                answer = Object.assign({ ok: true }, win.stateJson());
+            else if (verb === "open")
+                answer = win.openFile(arg, false) ? { ok: true } : { ok: false, error: "cannot open: " + arg };
+            else if (verb === "page") {
+                const n = parseInt(arg);
+                if (!win.hasPages || isNaN(n) || n < 1 || n > win.doc.pageCount)
+                    answer = { ok: false, error: "no page " + arg };
+                else {
+                    win.view.goTo(n - 1, 0);
+                    answer = { ok: true, page: n };
+                }
+            } else if (verb === "zoom")
+                answer = win.zoomCommand(arg);
+            else if (verb === "search") {
+                search.text = arg;
+                win.runSearch(arg);
+                answer = { ok: true };
+            } else if (verb === "text") {
+                const p = arg.split(" ").map(x => parseInt(x));
+                const from = isNaN(p[0]) ? (win.view ? win.view.currentPage + 1 : 1) : p[0];
+                const to = isNaN(p[1]) ? from : p[1];
+                answer = win.doc ? { ok: true, text: win.doc.pageText(from - 1, to - 1) } : { ok: false, error: "no document" };
+            } else if (verb === "grab") {
+                // A picture of the window (tests, and checking a change without a screen): answered once it is written
+                frame.grabToImage(r => Fili.reply(id, JSON.stringify(r.saveToFile(arg) ? { ok: true, path: arg } : { ok: false, error: "cannot write " + arg })));
+                return;
+            } else
+                answer = { ok: false, error: "unknown command: " + verb };
+            Fili.reply(id, JSON.stringify(answer));
+            if (verb === "open" && answer.ok)
+                win.requestActivate();
+        }
+    }
+    function zoomCommand(arg) {
+        if (!view)
+            return { ok: false, error: "no document" };
+        if (arg === "fit-width") view.fitWidth();
+        else if (arg === "fit-page") view.fitPage();
+        else if (arg === "actual") view.zoomActual();
+        else if (arg === "in") view.zoomIn();
+        else if (arg === "out") view.zoomOut();
+        else if (!isNaN(parseFloat(arg))) view.setZoomPercent(parseFloat(arg));
+        else return { ok: false, error: "zoom fit-width|fit-page|actual|in|out|PERCENT" };
+        return { ok: true, zoom: Math.round(view.zoom * 100) };
+    }
+
+    function setSlideshow(on) {
+        slideshow = on;
+        if (on) {
+            win.showFullScreen();
+            if (paged)
+                layout = "single";
+            if (view)
+                Qt.callLater(() => win.view.fitPage());
+        } else {
+            win.showNormal();
+            layout = settingLayout;
+            if (view)
+                Qt.callLater(() => win.view.applyStartZoom());
+        }
+    }
+    function askPage() {
+        pageField.text = String(view.currentPage + 1);
+        showFooter = showFooter;
+        pageField.selectAll();
+        pageField.forceActiveFocus();
+    }
+    function copy() {
+        if (!doc)
+            return;
+        if (view.textual) {
+            view.view.copy();
+            return;
+        }
+        if (doc.selectedText !== "") {
+            Fili.copyText(doc.selectedText);
+            notify(Fili.tr("Copied"));
+        } else if (view.image && Fili.copyImage(doc.path))
+            notify(Fili.tr("Picture copied"));
+    }
+    function selectAll() {
+        if (view.textual)
+            view.view.selectAll();
+        else if (paged)
+            doc.selectPage(view.currentPage);
+    }
+    function pasteNew() {
+        const p = Fili.pasteImage();
+        if (p === "")
+            notify(Fili.tr("The clipboard holds no picture"), true);
+        else
+            openFile(p, false);
+    }
+    // Pictures of the folder: Left / Right go to the previous / next one, in the same tab
+    function stepFile(dir) {
+        const list = JSON.parse(Fili.siblings(doc.path));
+        const i = list.indexOf(doc.path);
+        if (list.length < 2 || i < 0)
+            return;
+        showFile(list[(i + dir + list.length) % list.length]);
+    }
+    function showFile(path) {
+        const at = indexOfPath(path);
+        if (at >= 0) {
+            select(at);
+            return;
+        }
+        doc.open(path);
+        view.applyStartZoom();
+        Fili.remember(path, 0);
+    }
+    function printDoc() {
+        let path = doc.path;
+        if (!(doc.kind === "paged" && doc.pdf && !doc.dirty)) {
+            path = Fili.tempFile("pdf");
+            const err = doc.exportPdf(path);
+            if (err !== "") {
+                notify(err, true);
+                return;
+            }
+        }
+        const err = Fili.print(path, 1);
+        notify(err === "" ? Fili.tr("Sent to the printer") : err, err !== "");
+    }
+    // Export As: the file chooser, then the export ("pdf": as a PDF; "clean": the same format without metadata)
+    property string exportKind: ""
+    function exportAs(kind) {
+        exportKind = kind;
+        const base = doc.path.replace(/\.[^./]*$/, "");
+        const ext = kind === "pdf" ? "pdf" : doc.path.split(".").pop();
+        exportDialog.title = kind === "pdf" ? Fili.tr("Export as PDF") : Fili.tr("Export without Metadata");
+        exportDialog.nameFilters = kind === "pdf" ? ["PDF (*.pdf)"] : [ext.toUpperCase() + " (*." + ext + ")"];
+        exportDialog.selectedFile = Fili.url(base + (kind === "clean" ? " " + Fili.tr("(clean)") : "") + "." + ext);
+        exportDialog.open();
+    }
+
+    // ---- Bookmarks --------------------------------------------------------------------------------------------------
+    // Pages marked by the user, per file, kept between two launches
+    property int bookmarksRev: 0
+    readonly property var marks: {
+        bookmarksRev;
+        if (!doc)
+            return [];
+        const v = Fili.uiState("bookmarks:" + doc.path);
+        return v === "" ? [] : v.split(",").map(x => parseInt(x)).filter(x => !isNaN(x));
+    }
+    function toggleBookmark(page) {
+        const b = marks.slice();
+        const i = b.indexOf(page);
+        if (i >= 0) b.splice(i, 1); else b.push(page);
+        b.sort((x, y) => x - y);
+        Fili.setUiState("bookmarks:" + doc.path, b.join(","));
+        bookmarksRev++;
+        notify(i >= 0 ? Fili.tr("Bookmark removed") : Fili.tr("Page bookmarked"));
+    }
+
+    // ---- Shortcuts ----------------------------------------------------------------------------------------------
+    Shortcut { sequence: "Ctrl+O"; onActivated: win.runAction("open") }
+    Shortcut { sequence: "Ctrl+Shift+V"; onActivated: win.runAction("paste-new") }
+    Shortcut { sequence: "Ctrl+W"; onActivated: win.tab ? win.runAction("close-tab") : win.quit() }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: win.runAction("close") }
+    Shortcut { sequence: "Ctrl+P"; onActivated: win.runAction("print") }
+    Shortcut { sequence: "Ctrl+C"; enabled: !win.typing; onActivated: win.runAction("copy") }
+    Shortcut { sequence: "Ctrl+A"; enabled: !win.typing; onActivated: win.runAction("select-all") }
+    Shortcut { sequence: "Ctrl+F"; onActivated: win.runAction("find") }
+    Shortcut { sequence: "Ctrl+G"; onActivated: win.runAction("find-next") }
+    Shortcut { sequence: "Ctrl+Shift+G"; onActivated: win.runAction("find-previous") }
+    Shortcut { sequence: "F9"; onActivated: win.runAction("toggle-sidebar") }
+    Shortcut { sequence: "Ctrl+I"; onActivated: win.runAction("inspector") }
+    Shortcut { sequences: ["Ctrl++", "Ctrl+="]; onActivated: win.runAction("zoom-in") }
+    Shortcut { sequence: "Ctrl+-"; onActivated: win.runAction("zoom-out") }
+    Shortcut { sequence: "Ctrl+0"; onActivated: win.runAction("zoom-actual") }
+    Shortcut { sequence: "Ctrl+8"; onActivated: win.runAction("zoom-fit-width") }
+    Shortcut { sequence: "Ctrl+9"; onActivated: win.runAction("zoom-fit-page") }
+    Shortcut { sequence: "F5"; onActivated: win.runAction("slideshow") }
+    Shortcut { sequence: "Ctrl+Alt+G"; onActivated: win.runAction("go-to-page") }
+    Shortcut { sequence: "Ctrl+D"; onActivated: win.runAction("bookmark") }
+    Shortcut { sequence: "Ctrl+Tab"; onActivated: win.runAction("next-tab") }
+    Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: win.runAction("previous-tab") }
+    Shortcut { sequence: "Ctrl+R"; onActivated: win.runAction("reload") }
+    Shortcut { sequence: "Ctrl+Shift+L"; onActivated: win.runAction("debug") }
+    Shortcut { sequence: "Ctrl+Shift+W"; enabled: win.windowButtons; onActivated: win.runAction("window-actions") }
+    Shortcut { sequence: "F1"; onActivated: win.runAction("shortcuts") }
+    Shortcut { sequences: ["PgDown", "Space"]; enabled: !win.typing && win.view !== null; onActivated: win.view.scrollScreen(1) }
+    Shortcut { sequences: ["PgUp", "Shift+Space"]; enabled: !win.typing && win.view !== null; onActivated: win.view.scrollScreen(-1) }
+    Shortcut { sequence: "Home"; enabled: !win.typing; onActivated: win.runAction("first-page") }
+    Shortcut { sequence: "End"; enabled: !win.typing; onActivated: win.runAction("last-page") }
+    Shortcut { sequence: "Down"; enabled: !win.typing && win.view !== null; onActivated: win.view.scrollBy(0, 60) }
+    Shortcut { sequence: "Up"; enabled: !win.typing && win.view !== null; onActivated: win.view.scrollBy(0, -60) }
+    // Right / Left: next / previous picture of the folder, page in single page or slideshow, else sideways
+    Shortcut {
+        sequence: "Right"
+        enabled: !win.typing && win.view !== null
+        onActivated: win.view.image ? win.stepFile(1) : win.paged && win.layout === "single" ? win.view.nextPage() : win.view.scrollBy(60, 0)
+    }
+    Shortcut {
+        sequence: "Left"
+        enabled: !win.typing && win.view !== null
+        onActivated: win.view.image ? win.stepFile(-1) : win.paged && win.layout === "single" ? win.view.prevPage() : win.view.scrollBy(-60, 0)
+    }
+    Shortcut {
+        sequence: "Escape"
+        onActivated: {
+            if (win.slideshow)
+                win.setSlideshow(false);
+            else if (win.searchOpen || search.text !== "") {
+                search.text = "";
+                win.runSearch("");
+                win.searchOpen = false;
+                if (win.view)
+                    win.view.forceActiveFocus();
+            } else if (win.inspectorOpen)
+                win.inspectorOpen = false;
+            else if (win.doc)
+                win.doc.clearSelection();
+        }
+    }
+
+    readonly property var outlineModel: doc && doc.outline !== "" ? JSON.parse(doc.outline) : []
+    property var recentFiles: JSON.parse(Fili.recents())
+    onTabsChanged: if (tabs.length === 0) recentFiles = JSON.parse(Fili.recents())
+
+    // Everything that is drawn, in one item: `ctl grab` takes a picture of it
+    Item {
+        id: frame
+        anchors.fill: parent
+
+        // ---- Header ---------------------------------------------------------------------------------------------------
+        Rectangle {
+            id: toolbar
+            width: parent.width
+            height: win.headerShown ? FiliTheme.toolbarHeight : 0
+            visible: win.headerShown
+            color: win.attending ? FiliTheme.accentColor : FiliTheme.background
+            MouseArea { anchors.fill: parent; z: -1; enabled: win.attending; onClicked: win.attentionText = "" }
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: FiliTheme.borderWidth
+                color: FiliTheme.border
+            }
+            FiliIconButton {
+                id: sidebarButton
+                x: FiliTheme.margin - FiliTheme.space1
+                anchors.verticalCenter: parent.verticalCenter
+                name: "sidebar"
+                tip: Fili.tr("Sidebar")
+                hint: "F9"
+                toggled: win.sidebarShown
+                enabledState: win.view !== null && !win.view.textual
+                accented: win.attending
+                ink: win.attending ? win.onAccent : FiliTheme.text
+                onClicked: win.runAction("toggle-sidebar")
+            }
+            // Title: the file, and where we are in it
+            Column {
+                anchors { left: sidebarButton.right; leftMargin: FiliTheme.space3; right: tools.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+                Text {
+                    width: parent.width
+                    text: win.doc ? win.doc.title + (win.doc.dirty ? " — " + Fili.tr("Edited") : "") : "Épreuve"
+                    elide: Text.ElideMiddle
+                    font.family: FiliTheme.font
+                    font.pixelSize: win.hasPages ? FiliTheme.sizeList : FiliTheme.size
+                    font.weight: FiliTheme.weightAccent
+                    color: win.attending ? win.onAccent : FiliTheme.text
+                }
+                Text {
+                    visible: win.hasPages
+                    width: parent.width
+                    text: win.hasPages ? Fili.tr("Page %1 of %2").replace("%1", win.view.currentPage + 1).replace("%2", win.doc.pageCount) : ""
+                    elide: Text.ElideRight
+                    font.family: FiliTheme.font
+                    font.pixelSize: FiliTheme.sizeSmall
+                    color: win.attending ? win.onAccent : FiliTheme.textSecondary
+                }
+            }
+            Row {
+                id: tools
+                anchors { right: search.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+                spacing: FiliTheme.space1
+                visible: win.tab !== null
+                width: visible ? implicitWidth : 0
+                FiliIconButton { name: "zoom-out"; tip: Fili.tr("Zoom Out"); hint: "Ctrl+-"; accented: win.attending; ink: win.attending ? win.onAccent : FiliTheme.text; onClicked: win.runAction("zoom-out") }
+                Rectangle {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 52
+                    height: 24
+                    radius: FiliTheme.radiusControl
+                    color: zoomArea.containsMouse ? FiliTheme.hoverFill : "transparent"
+                    Text {
+                        anchors.centerIn: parent
+                        text: win.view ? Math.round(win.view.zoom * 100) + " %" : ""
+                        font.family: FiliTheme.font
+                        font.pixelSize: FiliTheme.sizeSmall
+                        color: win.attending ? win.onAccent : FiliTheme.textSecondary
+                    }
+                    MouseArea {
+                        id: zoomArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            const p = mapToItem(null, 0, height);
+                            menu.open(p.x, p.y + 4, win.zoomMenu());
+                        }
+                    }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: Fili.tr("Zoom")
+                }
+                FiliIconButton { name: "zoom-in"; tip: Fili.tr("Zoom In"); hint: "Ctrl++"; accented: win.attending; ink: win.attending ? win.onAccent : FiliTheme.text; onClicked: win.runAction("zoom-in") }
+                Item { width: FiliTheme.space2; height: 1 }
+                FiliIconButton {
+                    name: "info"
+                    tip: Fili.tr("Inspector")
+                    hint: "Ctrl+I"
+                    toggled: win.inspectorOpen
+                    accented: win.attending
+                    ink: win.attending ? win.onAccent : FiliTheme.text
+                    onClicked: win.runAction("inspector")
+                }
+            }
+            // Search field: Return finds the next place, Shift+Return the previous one
+            FiliTextField {
+                id: search
+                visible: win.tab !== null
+                anchors { right: liaButton.visible ? liaButton.left : windowButton.visible ? windowButton.left : closeButton.visible ? closeButton.left : parent.right; rightMargin: liaButton.visible || windowButton.visible || closeButton.visible ? FiliTheme.space3 : FiliTheme.margin; verticalCenter: parent.verticalCenter }
+                width: visible ? 180 : 0
+                height: 26
+                placeholder: Fili.tr("Search")
+                clearable: true
+                onTextEdited: searchDelay.restart()
+                onAccepted: win.findNext(1)
+                onCleared: win.runSearch("")
+                Keys.onPressed: e => {
+                    if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && (e.modifiers & Qt.ShiftModifier)) {
+                        win.findNext(-1);
+                        e.accepted = true;
+                    }
+                }
+            }
+            Timer { id: searchDelay; interval: 250; onTriggered: win.runSearch(search.text) }
+            FiliLiaButton {
+                id: liaButton
+                visible: Fili.liaAvailable()
+                anchors { right: windowButton.visible ? windowButton.left : closeButton.visible ? closeButton.left : parent.right; rightMargin: windowButton.visible || closeButton.visible ? FiliTheme.space1 : FiliTheme.margin; verticalCenter: parent.verticalCenter }
+                ink: win.attending ? win.onAccent : FiliTheme.text
+            }
+            FiliWindowButton {
+                id: windowButton
+                visible: win.windowButtons
+                panel: windowPanel
+                anchors { right: closeButton.left; rightMargin: FiliTheme.space1; verticalCenter: parent.verticalCenter }
+                ink: win.attending ? win.onAccent : FiliTheme.text
+                hoverColor: FiliTheme.hoverFill
+            }
+            Rectangle {
+                id: closeButton
+                visible: win.windowButtons
+                anchors { right: parent.right; rightMargin: (toolbar.height - height) / 2; verticalCenter: parent.verticalCenter }
+                width: 28
+                height: 24
+                radius: FiliTheme.radiusControl
+                color: closeArea.pressed ? FiliTheme.danger : closeArea.containsMouse ? FiliTheme.alpha(FiliTheme.danger, 0.75) : "transparent"
+                WindowGlyph {
+                    anchors.centerIn: parent
+                    kind: "close"
+                    width: 16
+                    height: 16
+                    color: closeArea.containsMouse ? "#ffffff" : win.attending ? win.onAccent : FiliTheme.text
+                }
+                MouseArea {
+                    id: closeArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: win.quit()
+                }
+                Accessible.role: Accessible.Button
+                Accessible.name: Fili.tr("Close window")
+            }
+        }
+
+        // ---- Sidebar --------------------------------------------------------------------------------------------------
+        FiliSidebar {
+            id: side
+            visible: win.sidebarShown
+            anchors { top: toolbar.bottom; bottom: debug.top; left: parent.left }
+            width: visible ? FiliTheme.sidebarWidth : 0
+            // A paged document: its pages, contents and bookmarks
+            FiliSidebarSection {
+                id: thumbsSection
+                visible: win.hasPages
+                title: Fili.tr("Pages")
+                Repeater {
+                    id: thumbs
+                    model: win.hasPages ? win.doc.pageCount : 0
+                    Item {
+                        id: thumb
+                        required property int index
+                        readonly property var size: win.view && win.view.view && win.view.view.sizes ? win.view.view.sizes[index] ?? [612, 792] : [612, 792]
+                        readonly property real scale: Math.min(120 / size[0], 150 / size[1])
+                        readonly property bool current: win.view !== null && win.view.currentPage === index
+                        width: parent ? parent.width : 0
+                        height: size[1] * scale + FiliTheme.space2 + FiliTheme.sizeSmall + FiliTheme.space3
+                        // Drawn only once it comes near the visible part of the sidebar
+                        readonly property real topY: thumbsSection.y + FiliTheme.sideRowHeight + FiliTheme.space4 + y
+                        readonly property bool inView: !thumbsSection.folded && topY + height > side.flick.contentY - 300 && topY < side.flick.contentY + side.flick.height + 300
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: FiliTheme.space1
+                            width: pv.width + 8
+                            height: pv.height + 8
+                            radius: FiliTheme.radiusControl
+                            color: thumb.current ? FiliTheme.selection : "transparent"
+                            border.width: thumb.current ? 1 : 0
+                            border.color: FiliTheme.accentColor
+                        }
+                        Rectangle {
+                            x: pv.x - 1
+                            y: pv.y - 1
+                            width: pv.width + 2
+                            height: pv.height + 2
+                            color: "#ffffff"
+                            border.width: 1
+                            border.color: FiliTheme.border
+                        }
+                        PageView {
+                            id: pv
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: FiliTheme.space1 + 4
+                            width: thumb.size[0] * thumb.scale
+                            height: thumb.size[1] * thumb.scale
+                            readonly property var key: [win.doc ? win.doc.docId : 0, thumb.index, thumb.scale, win.view && win.view.view ? win.view.view.dpr : 1, win.doc ? win.doc.revision : 0, thumb.inView, width]
+                            onKeyChanged: if (thumb.inView) show(key[0], key[1], key[2], key[3], key[4], 0, 0, 0, 0, true)
+                        }
+                        Text {
+                            anchors { horizontalCenter: parent.horizontalCenter; top: pv.bottom; topMargin: FiliTheme.space1 + 4 }
+                            text: (thumb.index + 1) + (win.marks.includes(thumb.index) ? "  ★" : "")
+                            font.family: FiliTheme.font
+                            font.pixelSize: FiliTheme.sizeSmall
+                            font.weight: thumb.current ? FiliTheme.weightAccent : Font.Normal
+                            color: thumb.current ? FiliTheme.accentColor : FiliTheme.textSecondary
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: m => {
+                                win.view.goTo(thumb.index, 0);
+                                if (m.button === Qt.RightButton) {
+                                    const p = mapToItem(null, m.x, m.y);
+                                    menu.open(p.x, p.y, win.pageMenu(thumb.index));
+                                }
+                            }
+                        }
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: Fili.tr("Page %1").replace("%1", index + 1)
+                    }
+                }
+            }
+            FiliSidebarSection {
+                visible: win.hasPages && win.outlineModel.length > 0
+                folded: true
+                title: Fili.tr("Contents")
+                Repeater {
+                    model: win.hasPages ? win.outlineModel : []
+                    FiliSidebarRow {
+                        required property var modelData
+                        label: "   ".repeat(Math.min(4, modelData.level)) + modelData.title
+                        count: modelData.page >= 0 ? String(modelData.page + 1) : ""
+                        onClicked: if (modelData.page >= 0) win.view.goTo(modelData.page, modelData.y)
+                    }
+                }
+            }
+            FiliSidebarSection {
+                visible: win.hasPages && win.marks.length > 0
+                title: Fili.tr("Bookmarks")
+                Repeater {
+                    model: win.hasPages ? win.marks : []
+                    FiliSidebarRow {
+                        required property int modelData
+                        label: Fili.tr("Page %1").replace("%1", modelData + 1)
+                        selected: win.view !== null && win.view.currentPage === modelData
+                        onClicked: win.view.goTo(modelData, 0)
+                        onContextRequested: (x, y) => menu.open(x, y, [{ id: "bookmark-page:" + modelData, label: Fili.tr("Remove Bookmark") }])
+                    }
+                }
+            }
+            // A picture: the other pictures of its folder
+            FiliSidebarSection {
+                visible: win.view !== null && win.view.image
+                title: Fili.tr("This Folder")
+                Repeater {
+                    model: win.view !== null && win.view.image && win.doc ? JSON.parse(Fili.siblings(win.doc.path)) : []
+                    Item {
+                        id: sib
+                        required property string modelData
+                        readonly property bool current: win.doc !== null && win.doc.path === modelData
+                        width: parent ? parent.width : 0
+                        height: 56
+                        Rectangle {
+                            anchors { fill: parent; leftMargin: FiliTheme.space2 + 2; rightMargin: FiliTheme.space2 + 2; topMargin: 2; bottomMargin: 2 }
+                            radius: FiliTheme.radiusControl
+                            color: sib.current ? FiliTheme.selection : sibArea.containsMouse ? FiliTheme.hoverFill : "transparent"
+                        }
+                        Image {
+                            id: sibImage
+                            x: FiliTheme.margin / 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 44
+                            height: 44
+                            asynchronous: true
+                            fillMode: Image.PreserveAspectFit
+                            sourceSize: Qt.size(88, 88)
+                            source: Fili.url(sib.modelData)
+                        }
+                        Text {
+                            anchors { left: sibImage.right; leftMargin: FiliTheme.space2; right: parent.right; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
+                            text: sib.modelData.split("/").pop()
+                            elide: Text.ElideMiddle
+                            font.family: FiliTheme.font
+                            font.pixelSize: FiliTheme.sizeSmall
+                            color: sib.current ? FiliTheme.accentColor : FiliTheme.text
+                        }
+                        MouseArea {
+                            id: sibArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: if (!sib.current) win.showFile(sib.modelData)
+                        }
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: sib.modelData.split("/").pop()
+                    }
+                }
+            }
+        }
+
+        // ---- Tabs and views -------------------------------------------------------------------------------------------
+        FiliTabBar {
+            id: tabBar
+            visible: win.tabs.length > 1 && !win.slideshow
+            anchors { top: toolbar.bottom; left: side.right; right: inspector.left }
+            height: visible ? FiliTheme.tabBarHeight : 0
+            model: win.tabModel
+            currentIndex: win.current
+            onTabClicked: i => win.select(i)
+            onCloseRequested: i => win.closeTab(i, false)
+            onDetachRequested: i => win.detachTab(i)
+            onReordered: (from, to) => win.moveTab(from, to)
+            onContextRequested: (i, x, y) => {
+                win.select(i);
+                menu.open(x, y, [{ id: "close-tab", label: Fili.tr("Close Tab"), hint: "Ctrl+W" }, { id: "detach-tab", label: Fili.tr("Move Tab to New Window"), enabled: win.actions["detach-tab"].on() }, { id: "separator", separator: true }, { id: "reveal", label: Fili.tr("Show in Casier") }]);
+            }
+        }
+        Item {
+            id: stage
+            anchors { top: tabBar.bottom; left: side.right; right: inspector.left; bottom: debug.top }
+            // Files dropped on the window open in tabs
+            DropArea {
+                anchors.fill: parent
+                z: 10
+                keys: ["text/uri-list"]
+                onDropped: drop => {
+                    for (const u of drop.urls)
+                        win.openFile(decodeURIComponent(String(u).replace(/^file:\/\//, "")), false);
+                    drop.accept();
+                }
+            }
+            // No file yet: the recent ones, and how to open one
+            Item {
+                anchors.fill: parent
+                visible: win.tabs.length === 0
+                Column {
+                    anchors.centerIn: parent
+                    width: Math.min(460, parent.width - 2 * FiliTheme.margin)
+                    spacing: FiliTheme.space3
+                    Image {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 72
+                        height: 72
+                        source: "qrc:/qt/qml/Fili/Epreuve/icons/fili-preview.svg"
+                        sourceSize: Qt.size(144, 144)
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: Fili.tr("Open a document or a picture")
+                        font.family: FiliTheme.font
+                        font.pixelSize: FiliTheme.sizeTitle
+                        font.weight: Font.Light
+                        color: FiliTheme.text
+                    }
+                    Text {
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
+                        text: Fili.tr("PDF, EPUB, comics, pictures, text and Markdown. Drop files here, press Ctrl+O, or Ctrl+Shift+V for the picture on the clipboard.")
+                        font.family: FiliTheme.font
+                        font.pixelSize: FiliTheme.size
+                        color: FiliTheme.textSecondary
+                    }
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: FiliTheme.space2
+                        FiliButton { label: Fili.tr("Open…"); primary: true; onClicked: win.runAction("open") }
+                        FiliButton { label: Fili.tr("Paste Picture"); onClicked: win.runAction("paste-new") }
+                    }
+                    Item { width: 1; height: FiliTheme.space3; visible: win.recentFiles.length > 0 }
+                    Text {
+                        visible: win.recentFiles.length > 0
+                        text: Fili.tr("Recent")
+                        font.family: FiliTheme.font
+                        font.pixelSize: FiliTheme.sizeSmall
+                        font.weight: FiliTheme.weightAccent
+                        color: FiliTheme.muted
+                    }
+                    Repeater {
+                        model: win.recentFiles.slice(0, 8)
+                        Rectangle {
+                            id: recent
+                            required property string modelData
+                            width: parent.width
+                            height: FiliTheme.sideRowHeight
+                            radius: FiliTheme.radiusControl
+                            color: recentArea.containsMouse ? FiliTheme.hoverFill : "transparent"
+                            Text {
+                                id: recentName
+                                anchors { left: parent.left; leftMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
+                                width: Math.min(implicitWidth, parent.width * 0.6)
+                                text: recent.modelData.split("/").pop()
+                                elide: Text.ElideMiddle
+                                font.family: FiliTheme.font
+                                font.pixelSize: FiliTheme.size
+                                color: FiliTheme.text
+                            }
+                            Text {
+                                anchors { left: recentName.right; leftMargin: FiliTheme.space2; right: parent.right; rightMargin: FiliTheme.space2; verticalCenter: parent.verticalCenter }
+                                text: recent.modelData.substring(0, recent.modelData.lastIndexOf("/")).replace(/^\/home\/[^/]+/, "~")
+                                elide: Text.ElideLeft
+                                horizontalAlignment: Text.AlignRight
+                                font.family: FiliTheme.font
+                                font.pixelSize: FiliTheme.sizeSmall
+                                color: FiliTheme.muted
+                            }
+                            MouseArea {
+                                id: recentArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: win.openFile(recent.modelData, false)
+                            }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: recent.modelData.split("/").pop()
+                        }
+                    }
+                }
+            }
+            // A locked document: its password, in place
+            Column {
+                anchors.centerIn: parent
+                z: 5
+                visible: win.doc !== null && win.doc.locked
+                spacing: FiliTheme.space3
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: Fili.tr("This document is protected by a password")
+                    font.family: FiliTheme.font
+                    font.pixelSize: FiliTheme.sizeTitle
+                    font.weight: Font.Light
+                    color: FiliTheme.text
+                }
+                FiliButton { anchors.horizontalCenter: parent.horizontalCenter; label: Fili.tr("Unlock…"); primary: true; onClicked: passwordDialog.ask() }
+            }
+        }
+
+        // ---- Inspector ------------------------------------------------------------------------------------------------
+        Rectangle {
+            id: inspector
+            anchors { top: toolbar.bottom; bottom: debug.top; right: parent.right }
+            width: win.inspectorOpen && win.doc !== null && !win.slideshow ? 300 : 0
+            visible: width > 0
+            color: FiliTheme.backgroundDeep
+            Rectangle {
+                width: FiliTheme.borderWidth
+                height: parent.height
+                color: FiliTheme.border
+            }
+            readonly property var info: visible && win.doc && win.doc.revision >= 0 ? JSON.parse(win.doc.metadata()) : null
+            Flickable {
+                id: inspectorFlick
+                anchors { fill: parent; leftMargin: FiliTheme.space4; rightMargin: FiliTheme.space3 }
+                contentHeight: inspectorColumn.height + 2 * FiliTheme.space4
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                KineticScroll {}
+                Column {
+                    id: inspectorColumn
+                    y: FiliTheme.space4
+                    width: parent.width
+                    spacing: FiliTheme.space2
+                    Text {
+                        width: parent.width
+                        text: win.doc ? win.doc.title : ""
+                        wrapMode: Text.WrapAnywhere
+                        font.family: FiliTheme.font
+                        font.pixelSize: FiliTheme.size
+                        font.weight: FiliTheme.weightAccent
+                        color: FiliTheme.text
+                    }
+                    // Warnings: what the file says about whoever made it
+                    Repeater {
+                        model: inspector.info ? inspector.info.warnings : []
+                        Rectangle {
+                            id: warning
+                            required property string modelData
+                            width: inspectorColumn.width
+                            height: warnText.implicitHeight + 2 * FiliTheme.space2
+                            radius: FiliTheme.radiusControl
+                            color: FiliTheme.alpha(FiliTheme.warning, 0.14)
+                            border.width: 1
+                            border.color: FiliTheme.alpha(FiliTheme.warning, 0.5)
+                            Text {
+                                id: warnText
+                                anchors { fill: parent; margins: FiliTheme.space2 }
+                                text: warning.modelData
+                                wrapMode: Text.Wrap
+                                font.family: FiliTheme.font
+                                font.pixelSize: FiliTheme.sizeSmall
+                                color: FiliTheme.text
+                            }
+                        }
+                    }
+                    FiliButton {
+                        visible: inspector.info !== null && inspector.info.strippable
+                        label: Fili.tr("Export without Metadata…")
+                        onClicked: win.runAction("export-clean")
+                    }
+                    Repeater {
+                        model: inspector.info ? [[Fili.tr("File"), inspector.info.file], [Fili.tr("Document"), inspector.info.document]] : []
+                        Column {
+                            id: group
+                            required property var modelData
+                            width: inspectorColumn.width
+                            spacing: FiliTheme.space1
+                            visible: modelData[1].length > 0
+                            Item { width: 1; height: FiliTheme.space2 }
+                            Text {
+                                text: group.modelData[0]
+                                font.family: FiliTheme.font
+                                font.pixelSize: FiliTheme.sizeSmall
+                                font.weight: FiliTheme.weightAccent
+                                color: FiliTheme.muted
+                            }
+                            Repeater {
+                                model: group.modelData[1]
+                                Row {
+                                    id: infoRow
+                                    required property var modelData
+                                    width: group.width
+                                    spacing: FiliTheme.space2
+                                    Text {
+                                        width: 96
+                                        text: infoRow.modelData[0]
+                                        elide: Text.ElideRight
+                                        font.family: FiliTheme.font
+                                        font.pixelSize: FiliTheme.sizeSmall
+                                        color: FiliTheme.textSecondary
+                                    }
+                                    Text {
+                                        width: parent.width - 96 - FiliTheme.space2
+                                        // Times come as "@seconds": shown in the language of the user
+                                        text: String(infoRow.modelData[1]).startsWith("@") ? Qt.formatDateTime(new Date(parseInt(infoRow.modelData[1].substring(1)) * 1000), "d MMM yyyy  HH:mm") : infoRow.modelData[1]
+                                        wrapMode: Text.WrapAnywhere
+                                        font.family: FiliTheme.font
+                                        font.pixelSize: FiliTheme.sizeSmall
+                                        color: FiliTheme.text
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            FiliScrollBar {
+                flick: inspectorFlick
+                anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
+            }
+        }
+
+        // Debug panel (View > Debug Logs): the log of the window above the footer
+        FiliDebugPanel {
+            id: debug
+            anchors { bottom: statusbar.top; left: parent.left; right: parent.right }
+        }
+
+        // ---- Footer ---------------------------------------------------------------------------------------------------
+        Rectangle {
+            id: statusbar
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: win.footerShown || pageField.activeFocus ? FiliTheme.statusHeight : 0
+            visible: height > 0
+            color: win.attending ? FiliTheme.accentColor : FiliTheme.backgroundDeep
+            MouseArea { anchors.fill: parent; z: -1; enabled: win.attending; onClicked: win.attentionText = "" }
+            Rectangle {
+                width: parent.width
+                height: FiliTheme.borderWidth
+                color: FiliTheme.border
+            }
+            // What the app waits for, over the usual content
+            Text {
+                anchors { fill: parent; leftMargin: FiliTheme.space3; rightMargin: FiliTheme.space3; topMargin: 1 }
+                visible: win.attending
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideMiddle
+                text: win.attentionText
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.sizeSmall
+                font.weight: FiliTheme.weightAccent
+                color: win.onAccent
+            }
+            // A notice or an error takes the whole bar
+            readonly property string message: win.notice !== "" ? win.notice : win.doc && win.doc.changedOnDisk ? Fili.tr("The file changed on disk; your edits are kept until you save or revert") : ""
+            readonly property bool alarming: win.noticeError || (win.notice === "" && win.doc !== null && win.doc.changedOnDisk)
+            Text {
+                anchors { fill: parent; leftMargin: FiliTheme.margin; rightMargin: FiliTheme.margin; topMargin: 1 }
+                visible: statusbar.message !== "" && !win.attending && !pageField.activeFocus
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideMiddle
+                text: statusbar.message
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.sizeSmall
+                font.weight: statusbar.alarming ? FiliTheme.weightAccent : Font.Normal
+                color: statusbar.alarming ? FiliTheme.danger : FiliTheme.textSecondary
+                MouseArea { anchors.fill: parent; onClicked: win.notice = "" }
+            }
+            // Where we are: the page (a field: type a number and Return), or the file
+            Row {
+                id: footLeft
+                visible: (statusbar.message === "" || pageField.activeFocus) && !win.attending
+                anchors { left: parent.left; leftMargin: FiliTheme.margin; verticalCenter: parent.verticalCenter; verticalCenterOffset: 1 }
+                spacing: FiliTheme.space1
+                Text {
+                    visible: win.hasPages
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Fili.tr("Page")
+                    font.family: FiliTheme.font
+                    font.pixelSize: FiliTheme.sizeSmall
+                    color: FiliTheme.textSecondary
+                }
+                Rectangle {
+                    visible: win.hasPages
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(28, pageField.contentWidth + 2 * FiliTheme.space1 + 2)
+                    height: 18
+                    radius: FiliTheme.radiusMark
+                    color: pageField.activeFocus ? FiliTheme.surface : "transparent"
+                    border.width: pageField.activeFocus ? 1 : 0
+                    border.color: FiliTheme.accentColor
+                    TextInput {
+                        id: pageField
+                        anchors.centerIn: parent
+                        text: win.view ? String(win.view.currentPage + 1) : ""
+                        font.family: FiliTheme.font
+                        font.pixelSize: FiliTheme.sizeSmall
+                        font.weight: FiliTheme.weightAccent
+                        color: FiliTheme.text
+                        selectByMouse: true
+                        selectionColor: FiliTheme.selectionText
+                        validator: IntValidator { bottom: 1; top: 99999 }
+                        onAccepted: {
+                            win.view.goTo(parseInt(text) - 1, 0);
+                            win.view.forceActiveFocus();
+                        }
+                        onActiveFocusChanged: if (!activeFocus) text = Qt.binding(() => win.view ? String(win.view.currentPage + 1) : "")
+                        Keys.onEscapePressed: win.view.forceActiveFocus()
+                        Accessible.name: Fili.tr("Go to Page")
+                    }
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: win.hasPages ? Fili.tr("of %1").replace("%1", win.doc.pageCount) : win.doc ? win.doc.path.replace(/^\/home\/[^/]+/, "~") : ""
+                    elide: Text.ElideMiddle
+                    width: Math.min(implicitWidth, statusbar.width / 2 - FiliTheme.margin - 60)
+                    font.family: FiliTheme.font
+                    font.pixelSize: FiliTheme.sizeSmall
+                    color: FiliTheme.textSecondary
+                }
+            }
+            Text {
+                visible: statusbar.message === "" && !win.attending
+                anchors { right: parent.right; rightMargin: FiliTheme.margin; left: parent.horizontalCenter; top: parent.top; topMargin: 1; bottom: parent.bottom }
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideLeft
+                text: {
+                    if (!win.doc)
+                        return "";
+                    if (search.text !== "" && (win.doc.searching || win.doc.query !== "" || win.view.textual))
+                        return win.doc.searching ? Fili.tr("Searching…") + "  " + win.hitCount : win.hitCount === 0 ? Fili.tr("Not found") : (win.hitIndex >= 0 ? (win.hitIndex + 1) + " / " : "") + win.hitCount + " " + Fili.tr("found");
+                    if (win.doc.selectedText !== "")
+                        return win.doc.selectedText.length + " " + Fili.tr("characters selected");
+                    const parts = [];
+                    if (win.view)
+                        parts.push(Math.round(win.view.zoom * 100) + " %");
+                    if (win.view.image && win.view.view)
+                        parts.push(Math.round(win.view.view.nativeW) + " × " + Math.round(win.view.view.nativeH) + " px");
+                    parts.push(win.doc.path.split(".").pop().toUpperCase());
+                    return parts.join("  ·  ");
+                }
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.sizeSmall
+                color: FiliTheme.textSecondary
+            }
+        }
+
+        // ---- Menus, dialogs, About --------------------------------------------------------------------------------------
+        FiliWindowPanel {
+            id: windowPanel
+            anchorRight: width - (toolbar.height - closeButton.height) / 2
+            anchorTop: toolbar.height + 1
+        }
+        function zoomMenu() {
+            return [
+                { id: "zoom-fit-width", label: Fili.tr("Fit Width"), hint: "Ctrl+8", enabled: !win.view.textual },
+                { id: "zoom-fit-page", label: Fili.tr("Fit Page"), hint: "Ctrl+9", enabled: !win.view.textual },
+                { id: "zoom-actual", label: Fili.tr("Actual Size"), hint: "Ctrl+0" },
+                { id: "separator", separator: true },
+                { id: "zoom:50", label: "50 %" }, { id: "zoom:100", label: "100 %" }, { id: "zoom:150", label: "150 %" },
+                { id: "zoom:200", label: "200 %" }, { id: "zoom:400", label: "400 %" }
+            ];
+        }
+        function contextMenu() {
+            const items = [];
+            if (doc && (doc.selectedText !== "" || (view.textual && view.view.selectedText !== "")))
+                items.push({ id: "copy", label: Fili.tr("Copy"), hint: "Ctrl+C" });
+            if (view && view.image)
+                items.push({ id: "copy", label: Fili.tr("Copy Picture"), hint: "Ctrl+C" });
+            items.push({ id: "select-all", label: Fili.tr("Select All"), hint: "Ctrl+A" });
+            items.push({ id: "separator1", separator: true });
+            if (hasPages)
+                items.push({ id: "bookmark", label: marks.includes(view.currentPage) ? Fili.tr("Remove Bookmark") : Fili.tr("Bookmark This Page"), hint: "Ctrl+D" });
+            items.push({ id: "inspector", label: Fili.tr("Inspector"), hint: "Ctrl+I" });
+            items.push({ id: "reveal", label: Fili.tr("Show in Casier") });
+            return items;
+        }
+        function pageMenu(page) {
+            return [
+                { id: "bookmark-page:" + page, label: marks.includes(page) ? Fili.tr("Remove Bookmark") : Fili.tr("Bookmark This Page") },
+                { id: "copy-page-text:" + page, label: Fili.tr("Copy Text of the Page") }
+            ];
+        }
+        FiliMenu {
+            id: menu
+            onActivated: id => {
+                if (id.startsWith("zoom:"))
+                    win.view.setZoomPercent(parseInt(id.substring(5)));
+                else if (id.startsWith("bookmark-page:"))
+                    win.toggleBookmark(parseInt(id.split(":")[1]));
+                else if (id.startsWith("copy-page-text:")) {
+                    const p = parseInt(id.split(":")[1]);
+                    Fili.copyText(win.doc.pageText(p, p));
+                    win.notify(Fili.tr("Copied"));
+                } else
+                    win.runAction(id);
+            }
+        }
+        FiliAboutCard {
+            id: aboutCard
+            parent: win.contentItem
+            appName: "Épreuve"
+            tagline: Fili.tr("Reads, checks and marks up documents and pictures")
+            iconSource: "qrc:/qt/qml/Fili/Epreuve/icons/fili-preview.svg"
+        }
+        FiliShortcutsCard {
+            id: shortcutsCard
+            parent: win.contentItem
+            groups: [
+                { title: Fili.tr("Documents"), rows: [["Ctrl+O", Fili.tr("Open…")], ["Ctrl+Shift+V", Fili.tr("New from Clipboard")], ["Ctrl+P", Fili.tr("Print…")], ["Ctrl+W", Fili.tr("Close Tab")], ["Ctrl+R", Fili.tr("Reload")]] },
+                { title: Fili.tr("Reading"), rows: [["Space / PgDown", Fili.tr("Next screen")], ["Home / End", Fili.tr("First / last page")], ["Ctrl+Alt+G", Fili.tr("Go to Page…")], ["Ctrl+D", Fili.tr("Bookmark This Page")], ["← / →", Fili.tr("Previous / next picture")], ["F5", Fili.tr("Slideshow")]] },
+                { title: Fili.tr("Zoom"), rows: [["Ctrl++ / Ctrl+-", Fili.tr("Zoom In / Out")], ["Ctrl+0", Fili.tr("Actual Size")], ["Ctrl+8", Fili.tr("Fit Width")], ["Ctrl+9", Fili.tr("Fit Page")], ["Ctrl+wheel", Fili.tr("Zoom around the pointer")]] },
+                { title: Fili.tr("Text"), rows: [["Ctrl+F", Fili.tr("Find")], ["Ctrl+G / Ctrl+Shift+G", Fili.tr("Next / previous")], ["Ctrl+C", Fili.tr("Copy")], ["Ctrl+A", Fili.tr("Select All")]] }
+            ]
+        }
+        // The password of a protected document
+        FiliDialog {
+            id: passwordDialog
+            parent: win.contentItem
+            title: Fili.tr("Password")
+            confirmLabel: Fili.tr("Unlock")
+            cardWidth: 360
+            property bool wrong: false
+            function ask() {
+                wrong = false;
+                passwordField.text = "";
+                open();
+                passwordField.forceActiveFocus();
+            }
+            onAccepted: {
+                if (!win.doc.unlock(passwordField.text)) {
+                    wrong = true;
+                    open();
+                    passwordField.forceActiveFocus();
+                }
+            }
+            Text {
+                width: parent ? parent.width : 300
+                text: passwordDialog.wrong ? Fili.tr("Wrong password, try again") : Fili.tr("%1 is protected").replace("%1", win.doc ? win.doc.title : "")
+                wrapMode: Text.Wrap
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.size
+                color: passwordDialog.wrong ? FiliTheme.danger : FiliTheme.textSecondary
+            }
+            FiliTextField {
+                id: passwordField
+                width: parent ? parent.width : 300
+                secret: true
+                placeholder: Fili.tr("Password")
+                onAccepted: passwordDialog.accept()
+            }
+        }
+        // Closing a document with edits: save them or not
+        FiliDialog {
+            id: unsavedDialog
+            parent: win.contentItem
+            title: Fili.tr("Unsaved changes")
+            confirmLabel: Fili.tr("Save")
+            cardWidth: 420
+            // The tab to close, or -2 to quit
+            property int target: -1
+            function ask(i) {
+                target = i;
+                open();
+            }
+            onAccepted: {
+                if (win.saveCurrent())
+                    target === -2 ? win.quit() : win.closeTab(target, false);
+            }
+            actions: FiliButton {
+                label: Fili.tr("Don't Save")
+                onClicked: {
+                    unsavedDialog.close();
+                    if (unsavedDialog.target === -2) {
+                        win.forget();
+                        Qt.quit();
+                    } else
+                        win.closeTab(unsavedDialog.target, true);
+                }
+            }
+            Text {
+                width: parent ? parent.width : 380
+                text: Fili.tr("%1 has edits that are not saved.").replace("%1", win.doc ? win.doc.title : "")
+                wrapMode: Text.Wrap
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.size
+                color: FiliTheme.textSecondary
+            }
+        }
+        // Saving comes with the edits (page operations, markup)
+        function saveCurrent() { return true; }
+        FileDialog {
+            id: openDialog
+            title: Fili.tr("Open")
+            fileMode: FileDialog.OpenFiles
+            nameFilters: [Fili.tr("Documents and pictures") + " (*.pdf *.epub *.cbz *.xps *.fb2 *.png *.jpg *.jpeg *.gif *.webp *.avif *.heic *.jxl *.svg *.tif *.tiff *.bmp *.txt *.md)", Fili.tr("All files") + " (*)"]
+            onAccepted: {
+                for (const u of selectedFiles)
+                    win.openFile(decodeURIComponent(String(u).replace(/^file:\/\//, "")), false);
+            }
+        }
+        FileDialog {
+            id: exportDialog
+            fileMode: FileDialog.SaveFile
+            onAccepted: {
+                const path = decodeURIComponent(String(selectedFile).replace(/^file:\/\//, ""));
+                const err = win.exportKind === "pdf" ? win.doc.exportPdf(path) : win.doc.exportClean(path);
+                win.notify(err === "" ? Fili.tr("Exported: %1").replace("%1", path.split("/").pop()) : err, err !== "");
+            }
+        }
+    }
+
+    // Button labels of the kit (showTip / hideTip): drawn by the window
+    function showTip(owner, text) { tooltip.show(owner, { text: text }); }
+    function hideTip(owner) { tooltip.hide(owner); }
+    FiliTooltip { id: tooltip }
+
+    Component.onCompleted: {
+        for (const f of JSON.parse(Fili.startFiles()))
+            openFile(f, false);
+        if (Fili.startClipboard())
+            pasteNew();
+        contextTimer.restart();
+    }
+}

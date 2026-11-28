@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Épreuve
+GenericName=Document viewer
+GenericName[fr]=Visionneuse de documents
+Comment=Read, search and mark up PDF, books, comics and pictures
+Comment[fr]=Lire, chercher et annoter PDF, livres, bandes dessinées et images
+Exec=fili-preview %F
+Icon=fili-preview
+Keywords=pdf;epub;cbz;comics;book;image;picture;photo;viewer;preview;annotate;markup;sign;form;epreuve;lire;livre;bd;image;photo;visionneuse;aperçu;annoter;signer;formulaire;
+Categories=Office;Viewer;Graphics;
+MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;application/x-cbz;application/oxps;application/vnd.ms-xpsdocument;application/x-fictionbook+xml;image/png;image/jpeg;image/gif;image/webp;image/avif;image/heic;image/heif;image/jxl;image/svg+xml;image/tiff;image/bmp;image/x-icon;text/markdown;
+Terminal=false
+StartupWMClass=fili-preview

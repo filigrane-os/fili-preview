@@ -1,0 +1,1436 @@
+// Objects exposed to QML (module Fili.Epreuve): Fili, the environment (live theme, translations, window management, files,
+// clipboard, like Casier's); EpDocument, one open document (a tab); PageView, one page drawn from MuPDF's pixels (a painted
+// item: no shader, the session renders Qt Quick in software).
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qpainter.h");
+        type QPainter = cxx_qt_lib::QPainter;
+        include!("cxx-qt-lib/qsizef.h");
+        type QSizeF = cxx_qt_lib::QSizeF;
+        include!(<QtQuick/QQuickPaintedItem>);
+        type QQuickPaintedItem;
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[qml_singleton]
+        #[qproperty(bool, light, READ, NOTIFY = theme_changed)]
+        #[qproperty(QString, accent, READ, NOTIFY = theme_changed)]
+        // Counts the changes of the settings files (fili-preview.toml, theme.toml): bindings that read it, and the headless
+        // header (Main.qml, onThemeChanged), follow a change made while the window is open
+        #[qproperty(i32, settings_rev, cxx_name = "settingsRev", READ, NOTIFY = theme_changed)]
+        #[qproperty(bool, key_nav, cxx_name = "keyNav")]
+        type Fili = super::FiliRust;
+
+        #[qsignal]
+        #[cxx_name = "themeChanged"]
+        fn theme_changed(self: Pin<&mut Fili>);
+        // Command of `fili-preview ctl` (the menu of the fili-bar, the assistant, a second launch): number to reply with,
+        // verb, argument
+        #[qsignal]
+        fn command(self: Pin<&mut Fili>, id: i32, verb: &QString, arg: &QString);
+        // Answer to a command (see Main.qml, onCommand)
+        #[qinvokable]
+        fn reply(self: &Fili, id: i32, answer: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "themeJson"]
+        fn theme_json(self: &Fili) -> QString;
+        #[qinvokable]
+        fn tr(self: &Fili, text: &QString) -> QString;
+        #[qinvokable]
+        #[cxx_name = "windowControl"]
+        fn window_control(self: &Fili) -> bool;
+        #[qinvokable]
+        #[cxx_name = "windowState"]
+        fn window_state(self: &Fili) -> QString;
+        #[qinvokable]
+        fn header(self: &Fili) -> bool;
+        #[qinvokable]
+        fn footer(self: &Fili) -> bool;
+        #[qinvokable]
+        fn attention(self: &Fili) -> bool;
+        #[qinvokable]
+        #[cxx_name = "windowButtons"]
+        fn window_buttons(self: &Fili) -> bool;
+        #[qinvokable]
+        #[cxx_name = "setWindowButtons"]
+        fn set_window_buttons(self: &Fili, on: bool);
+        #[qinvokable]
+        #[cxx_name = "windowAction"]
+        fn window_action(self: &Fili, name: &QString) -> bool;
+        // Small interface state kept between two launches, value as text, empty when absent
+        #[qinvokable]
+        #[cxx_name = "uiState"]
+        fn ui_state(self: &Fili, key: &QString) -> QString;
+        #[qinvokable]
+        #[cxx_name = "setUiState"]
+        fn set_ui_state(self: &Fili, key: &QString, value: &QString);
+        // A setting of fili-preview.toml ([view] zoom, sidebar...), as text, empty when absent
+        #[qinvokable]
+        fn setting(self: &Fili, section: &QString, key: &QString) -> QString;
+        // About card: rows [[label, value]] as JSON
+        #[qinvokable]
+        #[cxx_name = "aboutRows"]
+        fn about_rows(self: &Fili) -> QString;
+        #[qinvokable]
+        #[cxx_name = "copyText"]
+        fn copy_text(self: &Fili, text: &QString);
+        // Debug panel (src/logs.rs): the log entries after number `since` as JSON {"seq": last number, "entries": [[level,
+        // text], ...]}, the file of the log, a way to empty the panel, the file opened by its application, and "Ask Lia"
+        #[qinvokable]
+        fn logs(self: &Fili, since: i32) -> QString;
+        #[qinvokable]
+        #[cxx_name = "logFile"]
+        fn log_file(self: &Fili) -> QString;
+        #[qinvokable]
+        #[cxx_name = "clearLogs"]
+        fn clear_logs(self: &Fili);
+        #[qinvokable]
+        #[cxx_name = "openPath"]
+        fn open_path(self: &Fili, path: &QString);
+        #[qinvokable]
+        #[cxx_name = "askLia"]
+        fn ask_lia(self: &Fili);
+        #[qinvokable]
+        #[cxx_name = "liaAvailable"]
+        fn lia_available(self: &Fili) -> bool;
+        #[qinvokable]
+        #[cxx_name = "reportProblem"]
+        fn report_problem(self: &Fili, text: &QString) -> QString;
+        // Opens the options file in the default editor (created with its commented defaults the first time)
+        #[qinvokable]
+        #[cxx_name = "openSettings"]
+        fn open_settings(self: &Fili);
+
+        // Files of the command line (absolute paths) as JSON, and whether the clipboard image was asked for (--clipboard)
+        #[qinvokable]
+        #[cxx_name = "startFiles"]
+        fn start_files(self: &Fili) -> QString;
+        #[qinvokable]
+        #[cxx_name = "startClipboard"]
+        fn start_clipboard(self: &Fili) -> bool;
+        // "paged", "image", "text", "markdown", "code", or "" for a file Épreuve does not show
+        #[qinvokable]
+        #[cxx_name = "kindOf"]
+        fn kind_of(self: &Fili, path: &QString) -> QString;
+        #[qinvokable]
+        fn exists(self: &Fili, path: &QString) -> bool;
+        // A file:// URL for a path (every character a URL would misread is escaped)
+        #[qinvokable]
+        fn url(self: &Fili, path: &QString) -> QString;
+        // The pictures of the folder of `path`, sorted like Casier (natural order), as JSON paths
+        #[qinvokable]
+        fn siblings(self: &Fili, path: &QString) -> QString;
+        // Casier shows the file in its folder
+        #[qinvokable]
+        fn reveal(self: &Fili, path: &QString);
+        // Opens a link of a document (http, mailto...) with its application
+        #[qinvokable]
+        #[cxx_name = "openUrl"]
+        fn open_url(self: &Fili, url: &QString);
+        // The image on the clipboard saved as a PNG file (empty when there is none)
+        #[qinvokable]
+        #[cxx_name = "pasteImage"]
+        fn paste_image(self: &Fili) -> QString;
+        // Puts an image file on the clipboard (its type from its extension)
+        #[qinvokable]
+        #[cxx_name = "copyImage"]
+        fn copy_image(self: &Fili, path: &QString) -> bool;
+        // A fresh file in the state folder for a temporary export (screenshots, prints), with this extension
+        #[qinvokable]
+        #[cxx_name = "tempFile"]
+        fn temp_file(self: &Fili, ext: &QString) -> QString;
+        // Prints a file with CUPS (`lp`); empty answer when it was sent, else the error
+        #[qinvokable]
+        fn print(self: &Fili, path: &QString, copies: i32) -> QString;
+        // The context of the window for the assistant ($XDG_RUNTIME_DIR/fili/context/<pid>.json); "" removes it
+        #[qinvokable]
+        #[cxx_name = "publishContext"]
+        fn publish_context(self: &Fili, json: &QString);
+        // Recent files (JSON list of paths, newest first) and the last page of a document
+        #[qinvokable]
+        fn recents(self: &Fili) -> QString;
+        #[qinvokable]
+        #[cxx_name = "lastPage"]
+        fn last_page(self: &Fili, path: &QString) -> i32;
+        #[qinvokable]
+        fn remember(self: &Fili, path: &QString, page: i32);
+        // Size of a picture in pixels after its EXIF orientation, JSON [w, h]; [0, 0] when its header cannot be read here
+        #[qinvokable]
+        #[cxx_name = "imageSize"]
+        fn image_size(self: &Fili, path: &QString) -> QString;
+        // A new window of Épreuve on this file (a tab moved out of the window)
+        #[qinvokable]
+        #[cxx_name = "spawnWindow"]
+        fn spawn_window(self: &Fili, path: &QString);
+        // Size of a file in bytes, its modification time (seconds) as JSON {size, modified}
+        #[qinvokable]
+        #[cxx_name = "fileInfo"]
+        fn file_info(self: &Fili, path: &QString) -> QString;
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[qproperty(i32, doc_id, cxx_name = "docId", READ, NOTIFY = changed)]
+        #[qproperty(QString, path, READ, NOTIFY = changed)]
+        // "paged", "image", "text", "markdown", "code"; "" before a file is open
+        #[qproperty(QString, kind, READ, NOTIFY = changed)]
+        #[qproperty(QString, title, READ, NOTIFY = changed)]
+        #[qproperty(i32, page_count, cxx_name = "pageCount", READ, NOTIFY = changed)]
+        // Sizes of the pages in points, JSON [[w, h], ...]
+        #[qproperty(QString, sizes, READ, NOTIFY = changed)]
+        // Table of contents, JSON [{level, page, y, title, uri}]
+        #[qproperty(QString, outline, READ, NOTIFY = changed)]
+        #[qproperty(QString, error, READ, NOTIFY = changed)]
+        // The document asks for a password (unlock)
+        #[qproperty(bool, locked, READ, NOTIFY = changed)]
+        #[qproperty(bool, pdf, READ, NOTIFY = changed)]
+        // Edits not saved yet
+        #[qproperty(bool, dirty, READ, NOTIFY = changed)]
+        // Counts every change of the pages (reload, edit): the page views draw again
+        #[qproperty(i32, revision, READ, NOTIFY = changed)]
+        // Text, Markdown or highlighted code (HTML) of a text document
+        #[qproperty(QString, text, READ, NOTIFY = changed)]
+        // The file changed on disk while the document has edits: shown in the footer, not reloaded
+        #[qproperty(bool, changed_on_disk, cxx_name = "changedOnDisk", READ, NOTIFY = changed)]
+        // Search: query, number of places found, still looking
+        #[qproperty(QString, query, READ, NOTIFY = search_changed)]
+        #[qproperty(i32, hit_count, cxx_name = "hitCount", READ, NOTIFY = search_changed)]
+        #[qproperty(bool, searching, READ, NOTIFY = search_changed)]
+        #[qproperty(i32, search_rev, cxx_name = "searchRev", READ, NOTIFY = search_changed)]
+        // Selection of text: what it says, counter of its changes (the overlays read selectionOn(page))
+        #[qproperty(QString, selected_text, cxx_name = "selectedText", READ, NOTIFY = selection_changed)]
+        #[qproperty(i32, selection_rev, cxx_name = "selectionRev", READ, NOTIFY = selection_changed)]
+        type EpDocument = super::EpDocumentRust;
+
+        #[qsignal]
+        fn changed(self: Pin<&mut EpDocument>);
+        #[qsignal]
+        #[cxx_name = "searchChanged"]
+        fn search_changed(self: Pin<&mut EpDocument>);
+        #[qsignal]
+        #[cxx_name = "selectionChanged"]
+        fn selection_changed(self: Pin<&mut EpDocument>);
+        // The file was written by someone else (debounced by the window, which then reloads)
+        #[qsignal]
+        #[cxx_name = "fileChanged"]
+        fn file_changed(self: Pin<&mut EpDocument>);
+
+        #[qinvokable]
+        fn open(self: Pin<&mut EpDocument>, path: &QString) -> bool;
+        #[qinvokable]
+        fn reload(self: Pin<&mut EpDocument>) -> bool;
+        #[qinvokable]
+        fn close(self: Pin<&mut EpDocument>);
+        #[qinvokable]
+        fn unlock(self: Pin<&mut EpDocument>, password: &QString) -> bool;
+        // Metadata of the file and the document (Inspector), JSON {file: [[k, v]], document: [[k, v]], warnings: [..]}
+        #[qinvokable]
+        fn metadata(self: &EpDocument) -> QString;
+        // Links of a page, JSON [{r: [x0, y0, x1, y1], page, y, uri}]
+        #[qinvokable]
+        #[cxx_name = "linksOn"]
+        fn links_on(self: &EpDocument, page: i32) -> QString;
+        #[qinvokable]
+        fn search(self: Pin<&mut EpDocument>, query: &QString);
+        // Places found on a page, JSON [[[x0, y0, x1, y1], ...], ...] (one list of boxes per place)
+        #[qinvokable]
+        #[cxx_name = "hitsOn"]
+        fn hits_on(self: &EpDocument, page: i32) -> QString;
+        // The n-th place found (0-based), JSON {page, r: [x0, y0, x1, y1]} or null
+        #[qinvokable]
+        fn hit(self: &EpDocument, index: i32) -> QString;
+        // Selects text from point a to point b (points of the pages), by character (mode 0), word (1) or line (2)
+        #[qinvokable]
+        fn select(self: Pin<&mut EpDocument>, page_a: i32, xa: f64, ya: f64, page_b: i32, xb: f64, yb: f64, mode: i32);
+        #[qinvokable]
+        #[cxx_name = "selectPage"]
+        fn select_page(self: Pin<&mut EpDocument>, page: i32);
+        #[qinvokable]
+        #[cxx_name = "clearSelection"]
+        fn clear_selection(self: Pin<&mut EpDocument>);
+        // Boxes of the selection on a page, JSON [[x0, y0, x1, y1], ...]
+        #[qinvokable]
+        #[cxx_name = "selectionOn"]
+        fn selection_on(self: &EpDocument, page: i32) -> QString;
+        // Writes the document as a PDF file (a copy of a PDF with its edits, an EPUB or a picture redrawn); "" or the error
+        #[qinvokable]
+        #[cxx_name = "exportPdf"]
+        fn export_pdf(self: &EpDocument, dest: &QString) -> QString;
+        // A copy without what the file says about who made it (Export without Metadata): a PDF without its information and
+        // XMP, a picture re-encoded without EXIF; "" or the error
+        #[qinvokable]
+        #[cxx_name = "exportClean"]
+        fn export_clean(self: &EpDocument, dest: &QString) -> QString;
+        // The text of pages `from..=to` (0-based), for the assistant and Copy
+        #[qinvokable]
+        #[cxx_name = "pageText"]
+        fn page_text(self: &EpDocument, from: i32, to: i32) -> QString;
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[base = QQuickPaintedItem]
+        // Time of the last render in milliseconds (the footer of the debug build shows it)
+        #[qproperty(f64, render_ms, cxx_name = "renderMs", READ, NOTIFY = rendered)]
+        type PageView = super::PageViewRust;
+
+        #[qsignal]
+        fn rendered(self: Pin<&mut PageView>);
+        // What to draw: document, page, logical pixels per point, device pixel ratio, revision of the document, the visible
+        // part of the item (x, y, w, h in item pixels; w <= 0 for all of it), and whether it is a thumbnail (rendered after
+        // the pages on screen)
+        #[qinvokable]
+        fn show(
+            self: Pin<&mut PageView>,
+            doc: i32,
+            page: i32,
+            zoom: f64,
+            dpr: f64,
+            revision: i32,
+            vx: f64,
+            vy: f64,
+            vw: f64,
+            vh: f64,
+            thumbnail: bool,
+        );
+
+        #[cxx_override]
+        unsafe fn paint(self: Pin<&mut PageView>, painter: *mut QPainter);
+    }
+
+    unsafe extern "RustQt" {
+        #[inherit]
+        fn size(self: &PageView) -> QSizeF;
+        #[inherit]
+        fn update(self: Pin<&mut PageView>);
+    }
+
+    impl cxx_qt::Threading for Fili {}
+    impl cxx_qt::Initialize for Fili {}
+    impl cxx_qt::Threading for EpDocument {}
+    impl cxx_qt::Threading for PageView {}
+    // QQuickPaintedItem takes a QQuickItem parent, not the QObject of the default constructor; QML sets the parent itself
+    impl cxx_qt::Constructor<()> for PageView {}
+}
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Instant;
+
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::{QImage, QImageFormat, QPainterRenderHint, QRect, QString, c_void};
+use serde_json::json;
+
+use crate::doc::engine::{self, Priority};
+use crate::doc::mupdf::Char;
+use crate::doc::{self, Kind};
+use crate::{files, i18n, theme, window};
+
+fn home() -> String {
+    std::env::var("HOME").unwrap_or_default()
+}
+
+pub fn state_dir() -> PathBuf {
+    PathBuf::from(std::env::var("XDG_STATE_HOME").unwrap_or_else(|_| format!("{}/.local/state", home()))).join("filigrane")
+}
+
+/// The folder of Épreuve's own state: recent files, last pages, signatures, temporary exports
+pub fn app_state_dir() -> PathBuf {
+    state_dir().join("fili-preview")
+}
+
+fn ui_file() -> PathBuf {
+    state_dir().join("fili-preview-ui")
+}
+
+// `key=value` lines: reading of a key
+fn ui_get(text: &str, key: &str) -> String {
+    text.lines().find_map(|l| l.split_once('=').filter(|(k, _)| *k == key).map(|(_, v)| v.trim().to_string())).unwrap_or_default()
+}
+
+// The same text with the key set (or removed when the value is empty)
+fn ui_set(text: &str, key: &str, value: &str) -> String {
+    let clean = |s: &str| s.replace(['\n', '\r'], " ");
+    let (key, value) = (clean(key).replace('=', "-"), clean(value));
+    let mut lines: Vec<String> =
+        text.lines().filter(|l| l.split_once('=').is_none_or(|(k, _)| k != key)).map(String::from).collect();
+    if !value.trim().is_empty() {
+        lines.push(format!("{key}={}", value.trim()));
+    }
+    lines.sort();
+    if lines.is_empty() { String::new() } else { lines.join("\n") + "\n" }
+}
+
+fn ui_store(key: &str, value: &str) {
+    let path = ui_file();
+    let text = ui_set(&std::fs::read_to_string(&path).unwrap_or_default(), key, value);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, text);
+}
+
+// State of fili-theme ("light" or "dark"), like FiliTheme.qml of the fili-shell
+fn read_light() -> bool {
+    std::fs::read_to_string(state_dir().join("theme")).map(|t| t.trim() == "light").unwrap_or(false)
+}
+
+fn read_accent() -> String {
+    std::fs::read_to_string(state_dir().join("accent")).map(|t| t.trim().to_string()).unwrap_or_else(|_| "default".into())
+}
+
+pub fn args() -> Vec<String> {
+    std::env::args().skip(1).collect()
+}
+
+fn quiet(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+}
+
+/// Waits for changes in a directory (inotify, blocked on read: nothing wakes up while nothing changes) and calls `then`
+/// with the name of the file that changed until it returns false.
+pub fn watch_dir(dir: PathBuf, then: impl Fn(&str) -> bool + Send + 'static) {
+    std::thread::spawn(move || {
+        let _ = std::fs::create_dir_all(&dir);
+        let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
+        let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
+        let mask = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM;
+        if fd < 0 || unsafe { libc::inotify_add_watch(fd, c.as_ptr(), mask) } < 0 {
+            return;
+        }
+        let mut buf = [0u8; 8192];
+        loop {
+            let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
+            if n <= 0 {
+                unsafe { libc::close(fd) };
+                return;
+            }
+            let mut at = 0usize;
+            while at + std::mem::size_of::<libc::inotify_event>() <= n as usize {
+                // SAFETY: the kernel wrote whole events into the buffer
+                let ev = unsafe { &*(buf.as_ptr().add(at) as *const libc::inotify_event) };
+                let name_start = at + std::mem::size_of::<libc::inotify_event>();
+                let name_end = (name_start + ev.len as usize).min(n as usize);
+                let raw = &buf[name_start..name_end];
+                let name = String::from_utf8_lossy(raw.split(|b| *b == 0).next().unwrap_or(&[])).into_owned();
+                at = name_end;
+                if !then(&name) {
+                    unsafe { libc::close(fd) };
+                    return;
+                }
+            }
+        }
+    });
+}
+
+#[derive(Default)]
+pub struct FiliRust {
+    light: bool,
+    accent: QString,
+    settings_rev: i32,
+    key_nav: bool,
+}
+
+impl cxx_qt::Initialize for qobject::Fili {
+    fn initialize(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().light = read_light();
+        self.as_mut().rust_mut().accent = QString::from(&read_accent());
+        // The settings directory (fili-preview.toml, theme.toml written by `fili-theme font|header` or by hand)
+        let qt = self.qt_thread();
+        if let Some(dir) = theme::path().parent() {
+            watch_dir(dir.to_path_buf(), move |_| {
+                qt.queue(|mut f| {
+                    let rev = f.settings_rev.wrapping_add(1);
+                    f.as_mut().rust_mut().settings_rev = rev;
+                    f.as_mut().theme_changed();
+                })
+                .is_ok()
+            });
+        }
+        // The state directory (light or dark, accent)
+        let qt = self.qt_thread();
+        watch_dir(state_dir(), move |name| {
+            if name != "theme" && name != "accent" {
+                return true;
+            }
+            let (light, accent) = (read_light(), read_accent());
+            qt.queue(move |mut f| {
+                if f.light != light || f.accent.to_string() != accent {
+                    f.as_mut().rust_mut().light = light;
+                    f.as_mut().rust_mut().accent = QString::from(&accent);
+                    f.as_mut().theme_changed();
+                }
+            })
+            .is_ok()
+        });
+        // Commands from `fili-preview ctl` (and from a second launch: `open FILE`)
+        let qt = self.qt_thread();
+        crate::ctl::serve(move |id, verb, arg| {
+            let _ = qt.queue(move |mut f| f.as_mut().command(id, &QString::from(&verb), &QString::from(&arg)));
+        });
+    }
+}
+
+impl qobject::Fili {
+    pub fn reply(&self, id: i32, answer: &QString) {
+        crate::ctl::reply(id, &answer.to_string());
+    }
+
+    pub fn theme_json(&self) -> QString {
+        QString::from(&theme::theme_json())
+    }
+
+    pub fn tr(&self, text: &QString) -> QString {
+        QString::from(i18n::tr(&text.to_string()))
+    }
+
+    pub fn window_control(&self) -> bool {
+        window::available()
+    }
+
+    pub fn window_state(&self) -> QString {
+        QString::from(&window::state())
+    }
+
+    // Header of the window (toolbar): false = headless (settings and --no-header)
+    pub fn header(&self) -> bool {
+        theme::window_part("header", &args())
+    }
+
+    // Header and footer take the accent colour while the app needs the user (settings, --attention / --no-attention)
+    pub fn attention(&self) -> bool {
+        theme::window_part("attention", &args())
+    }
+
+    // Footer (status bar): false = hidden until it has something to say (settings and --no-footer)
+    pub fn footer(&self) -> bool {
+        theme::window_part("footer", &args())
+    }
+
+    pub fn window_buttons(&self) -> bool {
+        ui_get(&std::fs::read_to_string(ui_file()).unwrap_or_default(), "window_buttons") != "0"
+    }
+
+    pub fn set_window_buttons(&self, on: bool) {
+        ui_store("window_buttons", if on { "1" } else { "0" });
+    }
+
+    pub fn window_action(&self, name: &QString) -> bool {
+        window::run(&name.to_string())
+    }
+
+    pub fn ui_state(&self, key: &QString) -> QString {
+        QString::from(&ui_get(&std::fs::read_to_string(ui_file()).unwrap_or_default(), &key.to_string()))
+    }
+
+    pub fn set_ui_state(&self, key: &QString, value: &QString) {
+        ui_store(&key.to_string(), &value.to_string());
+    }
+
+    pub fn setting(&self, section: &QString, key: &QString) -> QString {
+        QString::from(&theme::setting(&section.to_string(), &key.to_string()).unwrap_or_default())
+    }
+
+    pub fn about_rows(&self) -> QString {
+        let version =
+            option_env!("FILI_PREVIEW_GIT").map(str::to_string).unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+        let rows = [
+            (i18n::tr("Also known as"), "fili-preview".to_string()),
+            (i18n::tr("Part of"), "Filigrane".to_string()),
+            (i18n::tr("Version"), version),
+            (i18n::tr("Engine"), format!("MuPDF {}", crate::doc::mupdf::version())),
+            (i18n::tr("Reads"), "PDF, EPUB, CBZ, XPS, FB2, images, text, Markdown".to_string()),
+            (i18n::tr("Licence"), "AGPL-3.0-or-later".to_string()),
+            (i18n::tr("Settings"), "~/.config/filigrane/fili-preview.toml".to_string()),
+        ];
+        QString::from(&serde_json::to_string(&rows.iter().map(|(k, v)| [k.to_string(), v.clone()]).collect::<Vec<_>>()).unwrap())
+    }
+
+    pub fn logs(&self, since: i32) -> QString {
+        let (seq, entries) = crate::logs::since(since.max(0) as u64);
+        QString::from(&json!({ "seq": seq, "entries": entries }).to_string())
+    }
+
+    pub fn log_file(&self) -> QString {
+        QString::from(&crate::logs::path().display().to_string())
+    }
+
+    pub fn clear_logs(&self) {
+        crate::logs::clear();
+    }
+
+    pub fn open_path(&self, path: &QString) {
+        let _ = quiet(std::process::Command::new("xdg-open").arg(path.to_string())).spawn();
+    }
+
+    pub fn ask_lia(&self) {
+        if let Ok(mut child) = quiet(std::process::Command::new("fili-ai").arg("here")).spawn() {
+            std::thread::spawn(move || child.wait());
+        }
+    }
+
+    pub fn lia_available(&self) -> bool {
+        files::program_exists("fili-ai-daemon")
+    }
+
+    pub fn report_problem(&self, text: &QString) -> QString {
+        let said = text.to_string();
+        let message = if said.trim().is_empty() { "Problem reported from the Debug panel".to_string() } else { said };
+        QString::from(&crate::logs::incident("manual", &message, true).unwrap_or_default())
+    }
+
+    pub fn open_settings(&self) {
+        let path = theme::path();
+        if !path.exists() {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&path, theme::SETTINGS_TEMPLATE);
+        }
+        let _ = quiet(std::process::Command::new("xdg-open").arg(path)).spawn();
+    }
+
+    pub fn copy_text(&self, text: &QString) {
+        files::wl_copy(text.to_string().as_bytes(), None);
+    }
+
+    pub fn start_files(&self) -> QString {
+        QString::from(&serde_json::to_string(&crate::files_of(&args())).unwrap())
+    }
+
+    pub fn start_clipboard(&self) -> bool {
+        args().iter().any(|a| a == "--clipboard")
+    }
+
+    pub fn kind_of(&self, path: &QString) -> QString {
+        QString::from(doc::kind_of(Path::new(&path.to_string())).map_or("", Kind::name))
+    }
+
+    pub fn exists(&self, path: &QString) -> bool {
+        Path::new(&path.to_string()).is_file()
+    }
+
+    pub fn url(&self, path: &QString) -> QString {
+        QString::from(&files::file_url(&path.to_string()))
+    }
+
+    pub fn siblings(&self, path: &QString) -> QString {
+        QString::from(&serde_json::to_string(&files::siblings(Path::new(&path.to_string()))).unwrap())
+    }
+
+    pub fn reveal(&self, path: &QString) {
+        let path = path.to_string();
+        // Casier selects the file in its folder; without Casier the folder opens with the default file manager
+        if files::program_exists("fili-file") {
+            let _ = quiet(std::process::Command::new("fili-file").args(["ctl", "reveal", &path])).spawn();
+        } else if let Some(dir) = Path::new(&path).parent() {
+            let _ = quiet(std::process::Command::new("xdg-open").arg(dir)).spawn();
+        }
+    }
+
+    pub fn open_url(&self, url: &QString) {
+        let url = url.to_string();
+        // Only what a browser or a mail client handles: never a local program through a crafted link
+        if ["http://", "https://", "mailto:"].iter().any(|p| url.starts_with(p)) {
+            let _ = quiet(std::process::Command::new("xdg-open").arg(url)).spawn();
+        }
+    }
+
+    pub fn paste_image(&self) -> QString {
+        QString::from(&files::paste_image(&app_state_dir().join("clipboard")).unwrap_or_default())
+    }
+
+    pub fn copy_image(&self, path: &QString) -> bool {
+        files::copy_file_to_clipboard(Path::new(&path.to_string()))
+    }
+
+    pub fn temp_file(&self, ext: &QString) -> QString {
+        QString::from(&files::temp_file(&app_state_dir().join("tmp"), &ext.to_string()).display().to_string())
+    }
+
+    pub fn print(&self, path: &QString, copies: i32) -> QString {
+        QString::from(&files::print(Path::new(&path.to_string()), copies.max(1)).err().unwrap_or_default())
+    }
+
+    pub fn publish_context(&self, json: &QString) {
+        files::publish_context(&json.to_string());
+    }
+
+    pub fn recents(&self) -> QString {
+        QString::from(&serde_json::to_string(&files::recents(&app_state_dir())).unwrap())
+    }
+
+    pub fn last_page(&self, path: &QString) -> i32 {
+        files::last_page(&app_state_dir(), &path.to_string())
+    }
+
+    pub fn remember(&self, path: &QString, page: i32) {
+        files::remember(&app_state_dir(), &path.to_string(), page);
+    }
+
+    pub fn spawn_window(&self, path: &QString) {
+        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("fili-preview"));
+        if let Ok(mut child) = quiet(std::process::Command::new(exe).arg("--new-window").arg(path.to_string())).spawn() {
+            std::thread::spawn(move || child.wait());
+        }
+    }
+
+    pub fn image_size(&self, path: &QString) -> QString {
+        let (w, h) = crate::imageops::dimensions(Path::new(&path.to_string())).unwrap_or((0, 0));
+        QString::from(&format!("[{w},{h}]"))
+    }
+
+    pub fn file_info(&self, path: &QString) -> QString {
+        let m = std::fs::metadata(path.to_string()).ok();
+        let modified = m
+            .as_ref()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs());
+        QString::from(&json!({ "size": m.map_or(0, |m| m.len()), "modified": modified }).to_string())
+    }
+}
+
+// ---- Characters of pages ----------------------------------------------------------------------------------------------
+// Shared by the worker (search) and the interface (selection): the characters of a page of a document at a revision
+
+type CharsKey = (i32, i32, i32);
+
+fn chars_cache() -> &'static Mutex<HashMap<CharsKey, Arc<Vec<Char>>>> {
+    static C: OnceLock<Mutex<HashMap<CharsKey, Arc<Vec<Char>>>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn cached_chars(key: CharsKey) -> Option<Arc<Vec<Char>>> {
+    chars_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned()
+}
+
+fn store_chars(key: CharsKey, chars: Arc<Vec<Char>>) {
+    let mut c = chars_cache().lock().unwrap_or_else(|p| p.into_inner());
+    // A few thousand pages of text at most: a simple bound, emptied when full
+    if c.len() > 4000 {
+        c.clear();
+    }
+    c.insert(key, chars);
+}
+
+/// The characters of a page, read on the worker when they are not cached (waits for it)
+fn chars_of(doc: i32, page: i32, rev: i32) -> Arc<Vec<Char>> {
+    if let Some(c) = cached_chars((doc, page, rev)) {
+        return c;
+    }
+    let chars = Arc::new(engine::call(move |mu| mu.chars(doc as u32, page).unwrap_or_default()));
+    store_chars((doc, page, rev), chars.clone());
+    chars
+}
+
+// ---- Documents --------------------------------------------------------------------------------------------------------
+
+static NEXT_DOC: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Default)]
+pub struct EpDocumentRust {
+    doc_id: i32,
+    path: QString,
+    kind: QString,
+    title: QString,
+    page_count: i32,
+    sizes: QString,
+    outline: QString,
+    error: QString,
+    locked: bool,
+    pdf: bool,
+    dirty: bool,
+    revision: i32,
+    text: QString,
+    changed_on_disk: bool,
+    query: QString,
+    hit_count: i32,
+    searching: bool,
+    search_rev: i32,
+    selected_text: QString,
+    selection_rev: i32,
+    // Places found: page -> list of places, each a list of boxes; and their order (page, index on the page)
+    hits: HashMap<i32, Vec<Vec<[f32; 4]>>>,
+    hit_order: Vec<(i32, usize)>,
+    search_gen: Arc<AtomicU64>,
+    // Selection: page -> boxes
+    selection: HashMap<i32, Vec<[f32; 4]>>,
+    // The watcher of the file stops when this turns false
+    watching: Option<Arc<AtomicBool>>,
+    opened: bool,
+}
+
+impl Drop for EpDocumentRust {
+    fn drop(&mut self) {
+        if let Some(w) = self.watching.take() {
+            w.store(false, Ordering::Relaxed);
+        }
+        if self.opened {
+            let id = self.doc_id as u32;
+            engine::spawn(Priority::Urgent, move |mu| mu.close(id));
+        }
+    }
+}
+
+fn file_title(path: &str) -> String {
+    Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string())
+}
+
+impl qobject::EpDocument {
+    pub fn open(mut self: Pin<&mut Self>, path: &QString) -> bool {
+        let path = path.to_string();
+        let kind = doc::kind_of(Path::new(&path));
+        {
+            let mut me = self.as_mut().rust_mut();
+            if me.doc_id == 0 {
+                me.doc_id = NEXT_DOC.fetch_add(1, Ordering::Relaxed) as i32;
+            }
+            me.path = QString::from(&path);
+            me.title = QString::from(&file_title(&path));
+            me.kind = QString::from(kind.map_or("", Kind::name));
+        }
+        self.as_mut().watch();
+        let ok = self.as_mut().load();
+        self.as_mut().changed();
+        ok
+    }
+
+    // Reads the file (again): pages and their sizes, contents, or the text
+    fn load(mut self: Pin<&mut Self>) -> bool {
+        let path = self.path.to_string();
+        let id = self.doc_id;
+        let kind = doc::kind_of(Path::new(&path));
+        let result: Result<(), String> = match kind {
+            None => Err(i18n::tr("Épreuve cannot show this kind of file").to_string()),
+            Some(Kind::Paged) => {
+                let p = path.clone();
+                let opened = engine::call(move |mu| -> Result<(bool, bool), String> {
+                    mu.open(id as u32, &p)?;
+                    Ok((mu.needs_password(id as u32)?, mu.is_pdf(id as u32)))
+                });
+                match opened {
+                    Ok((locked, pdf)) => {
+                        let mut me = self.as_mut().rust_mut();
+                        me.opened = true;
+                        me.locked = locked;
+                        me.pdf = pdf;
+                        drop(me);
+                        if locked { Ok(()) } else { self.as_mut().read_pages() }
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            Some(Kind::Image) => {
+                // Qt draws the picture; the document has one page whose size QML reports
+                let mut me = self.as_mut().rust_mut();
+                me.page_count = 1;
+                Ok(())
+            }
+            Some(k) => crate::text::load(Path::new(&path), k).map(|t| {
+                let mut me = self.as_mut().rust_mut();
+                me.text = QString::from(&t);
+                me.page_count = 1;
+            }),
+        };
+        let ok = result.is_ok();
+        {
+            let mut me = self.as_mut().rust_mut();
+            me.error = QString::from(&result.err().unwrap_or_default());
+            me.revision = me.revision.wrapping_add(1);
+            me.dirty = false;
+            me.changed_on_disk = false;
+        }
+        ok
+    }
+
+    // Page count, sizes and table of contents of an open paged document
+    fn read_pages(mut self: Pin<&mut Self>) -> Result<(), String> {
+        let id = self.doc_id as u32;
+        let (count, sizes, outline) = engine::call(move |mu| -> Result<_, String> {
+            let n = mu.count(id)?;
+            let mut sizes = Vec::with_capacity(n.max(0) as usize);
+            for i in 0..n {
+                let b = mu.bounds(id, i).unwrap_or([0.0, 0.0, 612.0, 792.0]);
+                sizes.push([(b[2] - b[0]).max(1.0), (b[3] - b[1]).max(1.0)]);
+            }
+            Ok((n, sizes, mu.outline(id).unwrap_or_default()))
+        })?;
+        let outline: Vec<_> = outline
+            .iter()
+            .map(|o| json!({ "level": o.level, "page": o.page, "y": o.y, "title": o.title, "uri": o.uri }))
+            .collect();
+        let mut me = self.as_mut().rust_mut();
+        me.page_count = count;
+        me.sizes = QString::from(&serde_json::to_string(&sizes).unwrap());
+        me.outline = QString::from(&serde_json::to_string(&outline).unwrap());
+        Ok(())
+    }
+
+    // Watches the folder of the file: a change of the file (written in place or replaced by a rename) is announced
+    fn watch(mut self: Pin<&mut Self>) {
+        if let Some(w) = self.as_mut().rust_mut().watching.take() {
+            w.store(false, Ordering::Relaxed);
+        }
+        let path = PathBuf::from(self.path.to_string());
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return };
+        let name = name.to_string_lossy().into_owned();
+        let alive = Arc::new(AtomicBool::new(true));
+        self.as_mut().rust_mut().watching = Some(alive.clone());
+        let qt = self.qt_thread();
+        watch_dir(dir.to_path_buf(), move |changed| {
+            if !alive.load(Ordering::Relaxed) {
+                return false;
+            }
+            if changed == name {
+                return qt.queue(|mut d| d.as_mut().file_changed()).is_ok();
+            }
+            true
+        });
+    }
+
+    pub fn reload(mut self: Pin<&mut Self>) -> bool {
+        if self.dirty {
+            self.as_mut().rust_mut().changed_on_disk = true;
+            self.as_mut().changed();
+            return false;
+        }
+        if !Path::new(&self.path.to_string()).is_file() {
+            // Deleted or moved away: the document stays as it was, the footer says so
+            self.as_mut().rust_mut().changed_on_disk = true;
+            self.as_mut().changed();
+            return false;
+        }
+        let ok = self.as_mut().load();
+        let q = self.query.clone();
+        if !q.is_empty() {
+            self.as_mut().search(&q);
+        }
+        self.as_mut().clear_selection();
+        self.as_mut().changed();
+        ok
+    }
+
+    pub fn close(mut self: Pin<&mut Self>) {
+        if let Some(w) = self.as_mut().rust_mut().watching.take() {
+            w.store(false, Ordering::Relaxed);
+        }
+        if self.opened {
+            let id = self.doc_id as u32;
+            engine::spawn(Priority::Urgent, move |mu| mu.close(id));
+            self.as_mut().rust_mut().opened = false;
+        }
+    }
+
+    pub fn unlock(mut self: Pin<&mut Self>, password: &QString) -> bool {
+        let id = self.doc_id as u32;
+        let pw = password.to_string();
+        if !engine::call(move |mu| mu.authenticate(id, &pw).unwrap_or(false)) {
+            return false;
+        }
+        self.as_mut().rust_mut().locked = false;
+        let r = self.as_mut().read_pages();
+        {
+            let mut me = self.as_mut().rust_mut();
+            me.error = QString::from(&r.err().unwrap_or_default());
+            me.revision = me.revision.wrapping_add(1);
+        }
+        self.as_mut().changed();
+        true
+    }
+
+    pub fn metadata(&self) -> QString {
+        let path = self.path.to_string();
+        let id = self.doc_id as u32;
+        let paged = self.kind.to_string() == "paged" && self.opened;
+        let info = if paged {
+            engine::call(move |mu| {
+                let keys = [
+                    "format",
+                    "encryption",
+                    "info:Title",
+                    "info:Author",
+                    "info:Subject",
+                    "info:Keywords",
+                    "info:Creator",
+                    "info:Producer",
+                    "info:CreationDate",
+                    "info:ModDate",
+                ];
+                keys.iter().filter_map(|k| mu.metadata(id, k).map(|v| (k.to_string(), v))).collect::<Vec<_>>()
+            })
+        } else {
+            Vec::new()
+        };
+        QString::from(&crate::inspect::metadata_json(Path::new(&path), &self.kind.to_string(), self.page_count, &info))
+    }
+
+    pub fn links_on(&self, page: i32) -> QString {
+        if self.kind.to_string() != "paged" || !self.opened || self.locked {
+            return QString::from("[]");
+        }
+        let id = self.doc_id as u32;
+        let links = engine::call(move |mu| mu.links(id, page).unwrap_or_default());
+        let v: Vec<_> = links.iter().map(|l| json!({ "r": l.rect, "page": l.page, "y": l.y, "uri": l.uri })).collect();
+        QString::from(&serde_json::to_string(&v).unwrap())
+    }
+
+    pub fn search(mut self: Pin<&mut Self>, query: &QString) {
+        let q = query.to_string();
+        let generation = self.search_gen.fetch_add(1, Ordering::Relaxed) + 1;
+        {
+            let mut me = self.as_mut().rust_mut();
+            me.query = QString::from(&q);
+            me.hits.clear();
+            me.hit_order.clear();
+            me.hit_count = 0;
+            me.searching = !q.trim().is_empty() && me.kind.to_string() == "paged" && me.opened && !me.locked;
+            me.search_rev = me.search_rev.wrapping_add(1);
+        }
+        self.as_mut().search_changed();
+        if !self.searching {
+            return;
+        }
+        let (id, rev, count) = (self.doc_id, self.revision, self.page_count);
+        let gen_now = self.search_gen.clone();
+        // One job per page, after the pages on screen: each one adds its places as soon as they are found
+        for page in 0..count {
+            let qt = self.qt_thread();
+            let q = q.clone();
+            let gen_now = gen_now.clone();
+            engine::spawn(Priority::Later, move |mu| {
+                if gen_now.load(Ordering::Relaxed) != generation {
+                    return;
+                }
+                let chars = match cached_chars((id, page, rev)) {
+                    Some(c) => c,
+                    None => {
+                        let c = Arc::new(mu.chars(id as u32, page).unwrap_or_default());
+                        store_chars((id, page, rev), c.clone());
+                        c
+                    }
+                };
+                let places: Vec<Vec<[f32; 4]>> =
+                    doc::find(&chars, &q).into_iter().map(|(a, b)| doc::boxes(&chars, a, b)).collect();
+                let last = page == count - 1;
+                if places.is_empty() && !last {
+                    return;
+                }
+                let _ = qt.queue(move |mut d| {
+                    if d.search_gen.load(Ordering::Relaxed) != generation {
+                        return;
+                    }
+                    let mut me = d.as_mut().rust_mut();
+                    for i in 0..places.len() {
+                        me.hit_order.push((page, i));
+                    }
+                    me.hit_order.sort();
+                    me.hit_count = me.hit_order.len() as i32;
+                    if !places.is_empty() {
+                        me.hits.insert(page, places);
+                    }
+                    if last {
+                        me.searching = false;
+                    }
+                    me.search_rev = me.search_rev.wrapping_add(1);
+                    drop(me);
+                    d.as_mut().search_changed();
+                });
+            });
+        }
+    }
+
+    pub fn hits_on(&self, page: i32) -> QString {
+        QString::from(&serde_json::to_string(self.hits.get(&page).map_or(&Vec::new(), |v| v)).unwrap())
+    }
+
+    pub fn hit(&self, index: i32) -> QString {
+        let Some(&(page, i)) = self.hit_order.get(index.max(0) as usize) else { return QString::from("null") };
+        let r = self.hits.get(&page).and_then(|v| v.get(i)).and_then(|b| b.first()).copied().unwrap_or([0.0; 4]);
+        QString::from(&json!({ "page": page, "r": r }).to_string())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn select(mut self: Pin<&mut Self>, page_a: i32, xa: f64, ya: f64, page_b: i32, xb: f64, yb: f64, mode: i32) {
+        if self.kind.to_string() != "paged" || !self.opened || self.locked {
+            return;
+        }
+        let (id, rev) = (self.doc_id, self.revision);
+        // In reading order: the start is the earlier point
+        let ((pa, xa, ya), (pb, xb, yb)) = if (page_b, yb) < (page_a, ya) && page_b <= page_a {
+            ((page_b, xb, yb), (page_a, xa, ya))
+        } else {
+            ((page_a, xa, ya), (page_b, xb, yb))
+        };
+        let mut boxes = HashMap::new();
+        let mut text = String::new();
+        for page in pa..=pb {
+            let chars = chars_of(id, page, rev);
+            let mut from = if page == pa { doc::index_at(&chars, xa as f32, ya as f32) } else { 0 };
+            let mut to = if page == pb { doc::index_at(&chars, xb as f32, yb as f32) } else { chars.len() };
+            if pa == pb && from > to {
+                std::mem::swap(&mut from, &mut to);
+            }
+            if mode == 1 || mode == 2 {
+                let span = |i| if mode == 1 { doc::word_at(&chars, i) } else { doc::line_at(&chars, i) };
+                if page == pa {
+                    from = span(from).0;
+                }
+                if page == pb && to > 0 {
+                    to = span(to.saturating_sub(if mode == 1 && to > from { 1 } else { 0 })).1.max(to);
+                }
+            }
+            let b = doc::boxes(&chars, from, to);
+            if !b.is_empty() {
+                boxes.insert(page, b);
+            }
+            text.push_str(&doc::text(&chars, from, to));
+        }
+        let mut me = self.as_mut().rust_mut();
+        me.selection = boxes;
+        me.selected_text = QString::from(text.trim_end());
+        me.selection_rev = me.selection_rev.wrapping_add(1);
+        drop(me);
+        self.as_mut().selection_changed();
+    }
+
+    pub fn select_page(mut self: Pin<&mut Self>, page: i32) {
+        if self.kind.to_string() != "paged" || !self.opened || self.locked {
+            return;
+        }
+        let chars = chars_of(self.doc_id, page, self.revision);
+        let mut me = self.as_mut().rust_mut();
+        me.selection = HashMap::from([(page, doc::boxes(&chars, 0, chars.len()))]);
+        me.selected_text = QString::from(doc::text(&chars, 0, chars.len()).trim_end());
+        me.selection_rev = me.selection_rev.wrapping_add(1);
+        drop(me);
+        self.as_mut().selection_changed();
+    }
+
+    pub fn clear_selection(mut self: Pin<&mut Self>) {
+        if self.selection.is_empty() && self.selected_text.is_empty() {
+            return;
+        }
+        let mut me = self.as_mut().rust_mut();
+        me.selection.clear();
+        me.selected_text = QString::default();
+        me.selection_rev = me.selection_rev.wrapping_add(1);
+        drop(me);
+        self.as_mut().selection_changed();
+    }
+
+    pub fn selection_on(&self, page: i32) -> QString {
+        QString::from(&serde_json::to_string(self.selection.get(&page).map_or(&Vec::new(), |v| v)).unwrap())
+    }
+
+    pub fn export_pdf(&self, dest: &QString) -> QString {
+        let dest = dest.to_string();
+        let (id, pdf, opened) = (self.doc_id as u32, self.pdf, self.opened);
+        let path = self.path.to_string();
+        let r = match self.kind.to_string().as_str() {
+            "paged" if opened && pdf => engine::call(move |mu| mu.save_pdf(id, &dest, false, false)),
+            "paged" if opened => engine::call(move |mu| mu.write_pdf(id, &dest)),
+            "image" => engine::call(move |mu| {
+                // A picture MuPDF reads (PNG, JPEG, TIFF...) becomes a one-page PDF; a temporary document number
+                let tmp = u32::MAX - id;
+                mu.open(tmp, &path)?;
+                let r = mu.write_pdf(tmp, &dest);
+                mu.close(tmp);
+                r
+            }),
+            _ => Err(i18n::tr("This document cannot be written as a PDF").to_string()),
+        };
+        QString::from(&r.err().unwrap_or_default())
+    }
+
+    pub fn export_clean(&self, dest: &QString) -> QString {
+        let dest = dest.to_string();
+        let (id, pdf, opened) = (self.doc_id as u32, self.pdf, self.opened);
+        let r = match self.kind.to_string().as_str() {
+            "paged" if opened && pdf => engine::call(move |mu| mu.save_pdf(id, &dest, false, true)),
+            "image" => crate::imageops::strip_metadata(Path::new(&self.path.to_string()), Path::new(&dest)),
+            _ => Err(i18n::tr("Only a PDF or a picture can be exported without metadata").to_string()),
+        };
+        QString::from(&r.err().unwrap_or_default())
+    }
+
+    pub fn page_text(&self, from: i32, to: i32) -> QString {
+        match self.kind.to_string().as_str() {
+            "paged" if self.opened && !self.locked => {
+                let mut out = String::new();
+                for page in from.max(0)..=to.min(self.page_count - 1) {
+                    let chars = chars_of(self.doc_id, page, self.revision);
+                    out.push_str(&doc::text(&chars, 0, chars.len()));
+                    out.push('\n');
+                }
+                QString::from(&out)
+            }
+            "text" | "markdown" | "code" => QString::from(&std::fs::read_to_string(self.path.to_string()).unwrap_or_default()),
+            _ => QString::default(),
+        }
+    }
+}
+
+// ---- Pages ------------------------------------------------------------------------------------------------------------
+
+/// Pixels of a page: the whole page at `scale` (clip None), or a part of it (clip in pixels of the whole page)
+pub struct Frame {
+    w: i32,
+    h: i32,
+    data: Vec<u8>,
+    clip: Option<(i32, i32, i32, i32)>,
+    scale: f32,
+}
+
+// Rendered pages, by (document, page, revision, scale in thousandths, clip): what scrolling back shows at once
+type FrameKey = (i32, i32, i32, i32, Option<(i32, i32, i32, i32)>);
+
+struct FrameCache {
+    frames: HashMap<FrameKey, (Arc<Frame>, u64)>,
+    bytes: usize,
+    tick: u64,
+}
+
+const CACHE_BYTES: usize = 160 << 20;
+
+fn frame_cache() -> &'static Mutex<FrameCache> {
+    static C: OnceLock<Mutex<FrameCache>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(FrameCache { frames: HashMap::new(), bytes: 0, tick: 0 }))
+}
+
+fn cached_frame(key: &FrameKey) -> Option<Arc<Frame>> {
+    let mut c = frame_cache().lock().unwrap_or_else(|p| p.into_inner());
+    c.tick += 1;
+    let tick = c.tick;
+    c.frames.get_mut(key).map(|(f, t)| {
+        *t = tick;
+        f.clone()
+    })
+}
+
+fn store_frame(key: FrameKey, frame: Arc<Frame>) {
+    let mut c = frame_cache().lock().unwrap_or_else(|p| p.into_inner());
+    c.tick += 1;
+    let tick = c.tick;
+    c.bytes += frame.data.len();
+    if let Some((old, _)) = c.frames.insert(key, (frame, tick)) {
+        c.bytes -= old.data.len();
+    }
+    // The least recently drawn go first
+    while c.bytes > CACHE_BYTES && c.frames.len() > 1 {
+        let Some(oldest) = c.frames.iter().min_by_key(|(_, (_, t))| *t).map(|(k, _)| *k) else { break };
+        if let Some((f, _)) = c.frames.remove(&oldest) {
+            c.bytes -= f.data.len();
+        }
+    }
+}
+
+// A whole page up to this many pixels; beyond (a big zoom), a smaller whole page under a sharp tile of what is visible
+const FULL_PIXELS: f64 = 4.0e6;
+const BACKDROP_PIXELS: f64 = 1.0e6;
+const TILE: i32 = 256;
+
+#[derive(Clone, Copy, PartialEq, Default)]
+struct Want {
+    doc: i32,
+    page: i32,
+    zoom: f64,
+    dpr: f64,
+    revision: i32,
+    view: (f64, f64, f64, f64),
+    thumbnail: bool,
+}
+
+#[derive(Default)]
+pub struct PageViewRust {
+    render_ms: f64,
+    want: Want,
+    // Size of the item when `want` was scheduled: a new size asks again
+    sized: (f64, f64),
+    base: Option<Arc<Frame>>,
+    tile: Option<Arc<Frame>>,
+    token: Arc<AtomicU64>,
+}
+
+// The QImage only borrows the pixels of the frame for the time of one paint
+extern "C" fn keep_pixels(_: *mut c_void) {}
+
+fn scale_key(s: f64) -> i32 {
+    (s * 1000.0).round() as i32
+}
+
+impl cxx_qt::Initialize for qobject::PageView {
+    fn initialize(self: Pin<&mut Self>) {}
+}
+
+impl qobject::PageView {
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(
+        mut self: Pin<&mut Self>,
+        doc: i32,
+        page: i32,
+        zoom: f64,
+        dpr: f64,
+        revision: i32,
+        vx: f64,
+        vy: f64,
+        vw: f64,
+        vh: f64,
+        thumbnail: bool,
+    ) {
+        let want = Want { doc, page, zoom, dpr: if dpr > 0.0 { dpr } else { 1.0 }, revision, view: (vx, vy, vw, vh), thumbnail };
+        let size = self.size();
+        let sized = (size.width(), size.height());
+        if (want == self.want && sized == self.sized) || doc <= 0 || page < 0 || zoom <= 0.0 {
+            return;
+        }
+        let moved_only = want.doc == self.want.doc
+            && want.page == self.want.page
+            && want.revision == self.want.revision
+            && want.zoom == self.want.zoom
+            && want.dpr == self.want.dpr;
+        if !moved_only && (want.doc != self.want.doc || want.page != self.want.page || want.revision != self.want.revision) {
+            // Another page: nothing of the old one may show (a changed zoom keeps the old frame, stretched, until the sharp one)
+            let mut me = self.as_mut().rust_mut();
+            me.base = None;
+            me.tile = None;
+        }
+        self.as_mut().rust_mut().want = want;
+        self.as_mut().rust_mut().sized = sized;
+        self.as_mut().schedule();
+    }
+
+    fn schedule(mut self: Pin<&mut Self>) {
+        let want = self.want;
+        let size = self.size();
+        let (iw, ih) = (size.width(), size.height());
+        if iw <= 0.0 || ih <= 0.0 {
+            return;
+        }
+        // Device pixels per point, and the size of the whole page at that scale
+        let s = want.zoom * want.dpr;
+        let (pw, ph) = (iw * want.dpr, ih * want.dpr);
+        let full = pw * ph;
+        let token = self.token.fetch_add(1, Ordering::Relaxed) + 1;
+        let priority = if want.thumbnail { Priority::Later } else { Priority::Urgent };
+        if full <= FULL_PIXELS {
+            self.as_mut().rust_mut().tile = None;
+            self.as_mut().request(s, None, priority, token, true);
+            return;
+        }
+        // A big zoom: a backdrop of the whole page, smaller, then a sharp tile around what is visible
+        let backdrop = s * (BACKDROP_PIXELS / full).sqrt();
+        self.as_mut().request(backdrop, None, priority, token, true);
+        let (vx, vy, vw, vh) = want.view;
+        let (vx, vy, vw, vh) = if vw > 0.0 && vh > 0.0 { (vx, vy, vw, vh) } else { (0.0, 0.0, iw.min(1600.0), ih.min(1600.0)) };
+        // Half a view of margin around it, on a grid of tiles so that a small scroll keeps the same tile
+        let x0 = (((vx - vw / 2.0).max(0.0) * want.dpr) as i32 / TILE) * TILE;
+        let y0 = (((vy - vh / 2.0).max(0.0) * want.dpr) as i32 / TILE) * TILE;
+        let x1 = ((((vx + vw * 1.5) * want.dpr).min(pw) as i32 + TILE - 1) / TILE) * TILE;
+        let y1 = ((((vy + vh * 1.5) * want.dpr).min(ph) as i32 + TILE - 1) / TILE) * TILE;
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let clip = (x0, y0, x1 - x0, y1 - y0);
+        if self.tile.as_ref().is_some_and(|t| t.clip == Some(clip) && scale_key(t.scale as f64) == scale_key(s)) {
+            return;
+        }
+        self.as_mut().request(s, Some(clip), priority, token, false);
+    }
+
+    fn request(
+        mut self: Pin<&mut Self>,
+        scale: f64,
+        clip: Option<(i32, i32, i32, i32)>,
+        priority: Priority,
+        token: u64,
+        base: bool,
+    ) {
+        let w = self.want;
+        let key: FrameKey = (w.doc, w.page, w.revision, scale_key(scale), clip);
+        if let Some(f) = cached_frame(&key) {
+            let mut me = self.as_mut().rust_mut();
+            if base {
+                me.base = Some(f)
+            } else {
+                me.tile = Some(f)
+            }
+            drop(me);
+            self.as_mut().update();
+            return;
+        }
+        let qt = self.qt_thread();
+        let current = self.token.clone();
+        engine::spawn(priority, move |mu| {
+            // A request that a newer one replaced (scrolled past, zoomed again) is skipped
+            if current.load(Ordering::Relaxed) != token {
+                return;
+            }
+            let started = Instant::now();
+            let Ok(px) = mu.render(w.doc as u32, w.page, scale as f32, clip) else { return };
+            let ms = started.elapsed().as_secs_f64() * 1000.0;
+            let frame = Arc::new(Frame { w: px.w, h: px.h, data: px.data, clip, scale: scale as f32 });
+            store_frame(key, frame.clone());
+            let _ = qt.queue(move |mut v| {
+                if v.want.doc != w.doc || v.want.page != w.page || v.want.revision != w.revision {
+                    return;
+                }
+                {
+                    let mut me = v.as_mut().rust_mut();
+                    me.render_ms = ms;
+                    if base { me.base = Some(frame) } else { me.tile = Some(frame) }
+                }
+                v.as_mut().rendered();
+                v.as_mut().update();
+            });
+        });
+    }
+
+    /// # Safety
+    /// Qt calls it with a painter that is active for the whole call.
+    pub unsafe fn paint(self: Pin<&mut Self>, painter: *mut qobject::QPainter) {
+        let Some(painter) = (unsafe { painter.as_mut() }) else { return };
+        let mut painter = unsafe { Pin::new_unchecked(painter) };
+        let size = self.size();
+        let (iw, ih) = (size.width().round() as i32, size.height().round() as i32);
+        painter.as_mut().set_render_hint(QPainterRenderHint::SmoothPixmapTransform, true);
+        let dpr = self.want.dpr;
+        for frame in [self.base.as_ref(), self.tile.as_ref()].into_iter().flatten() {
+            if frame.w <= 0 || frame.h <= 0 || frame.data.len() < (frame.w * frame.h * 4) as usize {
+                continue;
+            }
+            let target = match frame.clip {
+                None => QRect::new(0, 0, iw, ih),
+                Some((x, y, _, _)) => {
+                    // The tile was drawn at the current scale: its pixels map back to item pixels by the pixel ratio
+                    let k = (self.want.zoom * dpr) / frame.scale as f64;
+                    let f = |v: f64| (v / dpr / k).round() as i32;
+                    QRect::new(f(x as f64), f(y as f64), f(frame.w as f64), f(frame.h as f64))
+                }
+            };
+            // SAFETY: the pixels outlive `image`, dropped at the end of this iteration, and are tightly packed RGBA8
+            let image = unsafe {
+                QImage::from_raw_parts(
+                    frame.data.as_ptr(),
+                    frame.w,
+                    frame.h,
+                    QImageFormat::Format_RGBA8888_Premultiplied,
+                    keep_pixels,
+                    std::ptr::null_mut(),
+                )
+            };
+            painter.as_mut().draw_image(&target, &image);
+        }
+    }
+}
