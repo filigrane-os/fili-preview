@@ -1,7 +1,25 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
-- First version: PDF, EPUB, CBZ, XPS, FB2 on MuPDF; pictures through Qt; text, Markdown, highlighted code. Tabs, thumbnails,
-  contents, bookmarks, search, selection, links, zoom, layouts, slideshow, printing, export as PDF, live reload, Inspector
-  with metadata warnings and Export without Metadata, the menu of the bar, `ctl`, the brief of Lia and the context of Mod+Y.
+The first version of Épreuve, the document and image viewer of Filigrane.
+
+- Reads PDF, EPUB, CBZ, XPS and FB2 (MuPDF, pages rendered on a worker thread, sharp tiles at big zooms), pictures (Qt's image
+  plugins, animated GIF and WebP), plain text, Markdown (rendered) and source code (highlighted). One window, one tab per file;
+  a second `fili-preview FILE` hands the file to it.
+- Reading: thumbnails, contents, bookmarks, continuous / two pages / single page, fit width, fit page, actual size, Ctrl+wheel
+  and pinch zoom around the pointer, search with every place highlighted (case and accents ignored), text selection and copy
+  (columns and close lines picked right), links, slideshow, printing, export as PDF.
+- Live reload of a file rewritten on disk, page and zoom kept; the Inspector with what the file reveals (GPS position, author,
+  serial number, software) and Export without Metadata.
+- Page operations: rotate, delete, reorder by dragging thumbnails, insert from a file, merge by dropping a thumbnail on another
+  tab, extract; Undo / Redo; Save through one fili-tx transaction (fili-tx undo gives the original back), Save As, Revert.
+- Markup of a PDF written into the file: highlight, underline, strike out, pen, shapes, arrows, notes, signature, redaction,
+  form filling, and text typed in place like Preview (Helvetica, Times, Courier; size; left, centre, right; a block opens
+  again with a click). Markup of a picture: arrows, shapes, text in any font, numbered steps, blur, pixelate, crop, turn,
+  flip, resize, saved or exported composed at full size.
+- Screenshots: `fili-preview --shot` (niri's tool, then the picture to mark up; Ctrl+C copies it back, Ctrl+S saves it in the
+  screenshot folder), `--clipboard`.
+- The Markup bar follows the width of the window (colours and widths fold, the rest goes to a ⋯ menu).
+- The menu of the fili-bar, `fili-preview ctl` (open, page, zoom, search, text, state, actions…), the brief of Lia and the
+  context of Mod+Y.

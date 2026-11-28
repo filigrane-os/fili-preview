@@ -47,7 +47,7 @@ Measured on each release (release build, window open and idle, CPU averaged over
 
 | Version | Window RAM (RSS), empty | With an A4 PDF at 146 % | CPU idle |
 |---|---|---|---|
-| 0.1.0 (develop, before release) | 81 MB | 152 MB | 0 % |
+| 1.0.0 | 81 MB | 152 MB | 0 % |
 
 ## Licence
 
