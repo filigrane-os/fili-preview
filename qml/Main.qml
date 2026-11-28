@@ -182,7 +182,7 @@ ApplicationWindow {
     readonly property color onAccent: (0.299 * FiliTheme.accentColor.r + 0.587 * FiliTheme.accentColor.g + 0.114 * FiliTheme.accentColor.b) > 0.55 ? "#14181f" : "#ffffff"
     function attend(text) { attentionText = text || Fili.tr("Needs your attention"); }
     onActiveChanged: if (active) attentionText = ""
-    readonly property bool typing: search.hasFocus || pageField.activeFocus
+    readonly property bool typing: search.hasFocus || pageField.activeFocus || textEditor !== null
     readonly property bool headerShown: !slideshow && (showHeader || searchOpen || search.text !== "")
     readonly property bool footerShown: !slideshow && (showFooter || notice !== "" || attending || (doc !== null && (doc.changedOnDisk || doc.searching)))
     readonly property bool sidebarShown: sidebarOpen && !slideshow && view !== null && !view.textual
@@ -447,6 +447,19 @@ ApplicationWindow {
             return { ok: false, error: "nothing to mark up" };
         const pts = (m.pts || []).map(q => ({ x: q[0], y: q[1] }));
         if (m.color) markupColor = m.color;
+        // The Text tool as a user drives it: a click opens the text in place, then typing, then laying it down
+        if (m.tool === "text" && m.text === undefined) {
+            markupOn = true;
+            markupTool = "text";
+            Qt.callLater(() => win.textRequested(m.page || 0, pts[0].x, pts[0].y));
+            return { ok: true };
+        }
+        if (m.tool === "type" || m.tool === "commit") {
+            if (!textEditor)
+                return { ok: false, error: "no text being typed" };
+            m.tool === "type" ? textEditor.type(m.text || "") : textEditor.commit();
+            return { ok: true };
+        }
         if (view.image) {
             if (["blur", "pixelate", "crop"].includes(m.tool))
                 imageRegion(m.tool, [pts[0].x, pts[0].y, pts[1].x - pts[0].x, pts[1].y - pts[0].y]);
@@ -693,6 +706,11 @@ ApplicationWindow {
 
     // ---- Markup -----------------------------------------------------------------------------------------------------
     property bool markupOn: false
+    // The text being typed in place (TextPlacer), laid down when the tool or the markup changes
+    property Item textEditor: null
+    signal textRequested(int page, real x, real y)
+    onMarkupToolChanged: if (textEditor) textEditor.commit()
+    onMarkupOnChanged: if (textEditor) textEditor.commit()
     readonly property bool markupShown: markupOn && doc !== null && doc.editable && !slideshow
     property string markupTool: "highlight"
     property string markupColor: /^#[0-9a-fA-F]{6}$/.test(Fili.setting("markup", "color")) ? Fili.setting("markup", "color").toLowerCase() : "#e5484d"
@@ -722,20 +740,13 @@ ApplicationWindow {
             flat.push(q.x, q.y);
         doc.annotate(page, annotKinds[tool], JSON.stringify(flat), markupColor, markupWidth, "", 0);
     }
-    // Text, note and signature: placed where the click was
+    // Text typed in place on a page of a PDF: a free text annotation of the size it had on screen
+    function placeText(page, x, y, w, h, text, size) {
+        doc.annotate(page, 7, JSON.stringify([x, y, x + w, y + h]), markupColor, 0, text, size);
+    }
+    // Note and signature: placed where the click was
     function placeAt(tool, page, x, y) {
-        if (tool === "text")
-            textDialog.ask(Fili.tr("Text"), "", text => {
-                if (view.image)
-                    addImageMark({ kind: "text", pts: [{ x: x, y: y }], text: text, color: markupColor, width: markupWidth, size: 14 + markupWidth * 3 });
-                else {
-                    const size = 10 + markupWidth;
-                    const lines = text.split("\n");
-                    const w = Math.max(40, Math.max(...lines.map(l => l.length)) * size * 0.6 + 8), h = lines.length * size * 1.3 + 6;
-                    doc.annotate(page, 7, JSON.stringify([x, y, x + w, y + h]), markupColor, 0, text, size);
-                }
-            });
-        else if (tool === "note")
+        if (tool === "note")
             textDialog.ask(Fili.tr("Note"), "", text => doc.annotate(page, 8, JSON.stringify([x, y]), markupColor, 0, text, 0));
         else if (tool === "signature") {
             const sig = signature();
@@ -908,7 +919,9 @@ ApplicationWindow {
     Shortcut {
         sequence: "Escape"
         onActivated: {
-            if (win.slideshow)
+            if (win.textEditor)
+                win.textEditor.commit();
+            else if (win.slideshow)
                 win.setSlideshow(false);
             else if (win.searchOpen || search.text !== "") {
                 search.text = "";

@@ -15,6 +15,25 @@ Item {
     readonly property bool active: host.markupOn && tool !== "hand"
     property var pts: []
     property bool drawing: false
+    onToolChanged: placer.commit()
+    Connections {
+        target: m.host
+        function onTextRequested(page, x, y) { if (true) placer.start(Qt.point(x, y)); }
+    }
+
+    // Text tool: typed in place, in the font and weight the markup is drawn with
+    TextPlacer {
+        id: placer
+        z: 2
+        host: m.host
+        zoom: m.zoom
+        size: 14 + m.host.markupWidth * 3
+        color: m.host.markupColor
+        family: "Jost"
+        weight: Font.DemiBold
+        pad: 0
+        onCommitted: (text, w, h) => m.host.addImageMark({ kind: "text", pts: [{ x: at.x, y: at.y }], text: text, color: m.host.markupColor, width: m.host.markupWidth, size: size, line: h / Math.max(1, text.split("\n").length) })
+    }
     onMarksChanged: canvas.requestPaint()
     onZoomChanged: canvas.requestPaint()
 
@@ -63,8 +82,12 @@ Item {
             // A thin outline in the opposite colour keeps the text readable on any background
             c.lineWidth = Math.max(1, k.size * z / 10);
             c.strokeStyle = k.color === "#ffffff" ? "#1c222b" : "#ffffff";
-            c.strokeText(k.text, a.x * z, a.y * z);
-            c.fillText(k.text, a.x * z, a.y * z);
+            // One line after the other, at the line height the text had while it was typed
+            const step = (k.line || k.size * 1.45) * z;
+            k.text.split("\n").forEach((l, i) => {
+                c.strokeText(l, a.x * z, a.y * z + i * step);
+                c.fillText(l, a.x * z, a.y * z + i * step);
+            });
         } else if (k.kind === "steps") {
             const r = (k.width * 2 + 10) * z;
             c.arc(a.x * z, a.y * z, r, 0, 2 * Math.PI);
@@ -98,8 +121,12 @@ Item {
         cursorShape: Qt.CrossCursor
         onPressed: e => {
             const p = Qt.point(e.x / m.zoom, e.y / m.zoom);
+            if (placer.active) {
+                placer.commit();
+                return;
+            }
             if (m.tool === "text") {
-                m.host.placeAt("text", 0, p.x, p.y);
+                placer.start(p);
                 return;
             }
             if (m.tool === "steps") {

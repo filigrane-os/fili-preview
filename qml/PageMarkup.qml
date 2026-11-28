@@ -14,6 +14,23 @@ Item {
     // The stroke (pen) or the two corners (shapes) being drawn, in points of the page
     property var pts: []
     property bool drawing: false
+    onToolChanged: placer.commit()
+    Connections {
+        target: m.host
+        function onTextRequested(page, x, y) { if (page === m.page) placer.start(Qt.point(x, y)); }
+    }
+
+    // Text tool: typed in place, in the font MuPDF writes it with (Helvetica, here Nimbus Sans, its metric twin)
+    TextPlacer {
+        id: placer
+        z: 2
+        host: m.host
+        zoom: m.zoom
+        size: 10 + m.host.markupWidth
+        color: m.host.markupColor
+        family: "Nimbus Sans"
+        onCommitted: (text, w, h) => m.host.placeText(m.page, at.x, at.y, w, h, text, size)
+    }
 
     Canvas {
         id: canvas
@@ -56,7 +73,16 @@ Item {
         cursorShape: Qt.CrossCursor
         onPressed: e => {
             const p = Qt.point(e.x / m.zoom, e.y / m.zoom);
-            if (m.tool === "text" || m.tool === "note" || m.tool === "signature") {
+            // A click while typing lays the text down; the next click starts another one
+            if (placer.active) {
+                placer.commit();
+                return;
+            }
+            if (m.tool === "text") {
+                placer.start(p);
+                return;
+            }
+            if (m.tool === "note" || m.tool === "signature") {
                 m.host.placeAt(m.tool, m.page, p.x, p.y);
                 return;
             }
