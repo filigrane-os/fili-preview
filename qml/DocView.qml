@@ -209,6 +209,7 @@ Item {
     // ---- Selection --------------------------------------------------------------------------------------------
     property var anchor: null    // {page, x, y} in points where the drag started
     property int clicks: 0
+    property var lastPress: null
     Timer { id: clickTimer; interval: 400; onTriggered: view.clicks = 0 }
 
     Rectangle {
@@ -448,9 +449,14 @@ Item {
                                     return;
                                 view.forceActiveFocus();
                                 view.pageClicked(pageItem.page);
-                                view.clicks = clickTimer.running ? view.clicks + 1 : 1;
-                                clickTimer.restart();
                                 const x = m.x / view.zoom, y = m.y / view.zoom;
+                                // A double or triple click is a second press at the same place, soon after: elsewhere it
+                                // starts a new selection (a drag right after a click must not be taken for a double click)
+                                const again = clickTimer.running && view.lastPress && view.lastPress.page === pageItem.page
+                                    && Math.abs(view.lastPress.x - m.x) < 5 && Math.abs(view.lastPress.y - m.y) < 5;
+                                view.clicks = again ? view.clicks + 1 : 1;
+                                view.lastPress = { page: pageItem.page, x: m.x, y: m.y };
+                                clickTimer.restart();
                                 if (m.modifiers & Qt.ShiftModifier && view.anchor) {
                                     view.doc.select(view.anchor.page, view.anchor.x, view.anchor.y, pageItem.page, x, y, 0);
                                     return;

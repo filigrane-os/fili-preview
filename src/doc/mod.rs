@@ -223,33 +223,42 @@ pub fn index_at(chars: &[Char], x: f32, y: f32) -> usize {
     if chars.is_empty() {
         return 0;
     }
-    // The line: the one that holds the point, else the nearest vertically
-    let dist = |r: &[f32; 4]| {
-        if y < r[1] {
-            r[1] - y
-        } else if y > r[3] {
-            y - r[3]
+    // The box of each line (its characters that have a width)
+    let mut lines: Vec<(i32, [f32; 4])> = Vec::new();
+    for ch in chars.iter().filter(|c| c.rect[2] - c.rect[0] > 0.0) {
+        match lines.last_mut() {
+            Some((l, b)) if *l == ch.line => {
+                b[0] = b[0].min(ch.rect[0]);
+                b[1] = b[1].min(ch.rect[1]);
+                b[2] = b[2].max(ch.rect[2]);
+                b[3] = b[3].max(ch.rect[3]);
+            }
+            _ => lines.push((ch.line, ch.rect)),
+        }
+    }
+    // The line: first the one that holds the point vertically, then the nearest sideways (columns, tables side by side),
+    // then the one whose middle is nearest (the boxes of two close lines overlap)
+    let gap = |a: f32, lo: f32, hi: f32| {
+        if a < lo {
+            lo - a
+        } else if a > hi {
+            a - hi
         } else {
             0.0
         }
     };
-    let mut best = (f32::MAX, 0);
-    for ch in chars {
-        if ch.rect[2] - ch.rect[0] <= 0.0 {
-            continue;
-        }
-        let d = dist(&ch.rect);
-        if d < best.0 {
-            best = (d, ch.line);
-        }
-    }
-    let line = best.1;
+    let score = |b: &[f32; 4]| (gap(y, b[1], b[3]), gap(x, b[0], b[2]), (y - (b[1] + b[3]) / 2.0).abs());
+    let Some(line) =
+        lines.iter().min_by(|a, b| score(&a.1).partial_cmp(&score(&b.1)).unwrap_or(std::cmp::Ordering::Equal)).map(|(l, _)| *l)
+    else {
+        return 0;
+    };
     let in_line: Vec<usize> = (0..chars.len()).filter(|i| chars[*i].line == line).collect();
     let Some(&first) = in_line.first() else { return 0 };
     let last = *in_line.last().unwrap_or(&first);
     for &i in &in_line {
         let r = chars[i].rect;
-        if x < (r[0] + r[2]) / 2.0 {
+        if r[2] - r[0] > 0.0 && x < (r[0] + r[2]) / 2.0 {
             return i;
         }
     }
@@ -357,5 +366,37 @@ mod tests {
         assert_eq!(index_at(&p, 0.0, 500.0), 12);
         assert_eq!(word_at(&p, 7), (6, 11));
         assert_eq!(line_at(&p, 13), (12, 18));
+    }
+
+    // Two columns: "left" from x 0 and "right" from x 200, on the same height
+    #[test]
+    fn a_point_in_the_right_column_stays_in_it() {
+        let mut v = Vec::new();
+        for (line, text, x0) in [(0, "left", 0.0), (1, "right", 200.0)] {
+            let mut x = x0;
+            for c in text.chars() {
+                v.push(Char { c, line, rect: [x, 0.0, x + 10.0, 12.0] });
+                x += 10.0;
+            }
+            v.push(Char { c: ' ', line, rect: [x, 0.0, x, 12.0] });
+        }
+        // "right" starts at index 5
+        assert_eq!(index_at(&v, 212.0, 5.0), 6);
+        assert_eq!(index_at(&v, 195.0, 5.0), 5);
+        assert_eq!(index_at(&v, 12.0, 5.0), 1);
+    }
+
+    // The boxes of two close lines overlap (12 high, 10 apart): the point goes to the line whose middle is nearer
+    #[test]
+    fn overlapping_lines_pick_the_nearer_middle() {
+        let mut v = Vec::new();
+        for (line, y) in [(0, 0.0), (1, 10.0)] {
+            for (i, c) in "ab".chars().enumerate() {
+                v.push(Char { c, line, rect: [i as f32 * 10.0, y, i as f32 * 10.0 + 10.0, y + 12.0] });
+            }
+            v.push(Char { c: ' ', line, rect: [20.0, y, 20.0, y + 12.0] });
+        }
+        assert_eq!(index_at(&v, 2.0, 11.0), 0);
+        assert_eq!(index_at(&v, 2.0, 15.0), 3);
     }
 }
