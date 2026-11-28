@@ -2040,11 +2040,15 @@ ApplicationWindow {
         // The run waited for (EpDocument.reduce), and the answer of the last one
         property int run: -1
         property var result: null
+        // Size of the file in MB, and the usual limits under it (mail services, forms, uploads)
+        property real fileMb: 0
+        readonly property var presets: [1, 2, 5, 10, 25].filter(m => m < fileMb)
         readonly property bool busy: run >= 0 && result === null
         readonly property real megabytes: parseFloat(targetField.text.replace(",", "."))
         confirmEnabled: result !== null && result.ok && !result.already
         function ask() {
             const size = JSON.parse(Fili.fileInfo(win.doc.path)).size / 1e6;
+            fileMb = size;
             const kept = parseFloat(Fili.uiState("reduce-mb"));
             // The last target, or half of the file
             const mb = kept > 0 && kept < size ? kept : Number((size / 2).toPrecision(2));
@@ -2093,6 +2097,25 @@ ApplicationWindow {
                 }
             }
             Text { anchors.verticalCenter: parent.verticalCenter; text: Fili.tr("MB"); font.family: FiliTheme.font; font.pixelSize: FiliTheme.size; color: FiliTheme.textSecondary }
+        }
+        // The usual limits: a click fills the field and computes
+        Flow {
+            width: parent ? parent.width : 380
+            visible: reduceDialog.presets.length > 0
+            spacing: FiliTheme.space1
+            Repeater {
+                model: reduceDialog.presets
+                FiliButton {
+                    required property int modelData
+                    label: Fili.tr("%1 MB").replace("%1", modelData)
+                    primary: reduceDialog.megabytes === modelData
+                    onClicked: {
+                        targetField.text = String(modelData);
+                        reduceTimer.stop();
+                        reduceDialog.compute();
+                    }
+                }
+            }
         }
         // What the copy will weigh, or why not
         Text {

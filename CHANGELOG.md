@@ -5,7 +5,8 @@
 - *Reduce File Size…* (File menu): a copy of a PDF or picture under a size in MB, computed away from the window and its size
   shown before saving. PDF: lossless clean-up first, then pictures down a ladder of dots per inch and JPEG quality, fonts subset
   (MuPDF's image rewriter); picture: JPEG at a falling quality, then smaller (PNG kept for a picture with transparency).
-  `fili-preview --reduce MB FILE [DEST]` does the same without a window.
+  `fili-preview --reduce MB FILE [DEST]` does the same without a window. Buttons for the usual limits (1, 2, 5, 10, 25 MB, those under the file)
+  fill the field and compute.
 - Dialogs are drawn inside the window's frame, so `ctl grab` shows them (tests).
 
 ## 1.0.1
