@@ -18,7 +18,7 @@ mod window;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
-const USAGE: &str = "Usage: fili-preview [--no-header] [--no-footer] [--clipboard] [--new-window] [FILE...]   open files (or the clipboard image) in Épreuve
+const USAGE: &str = "Usage: fili-preview [--no-header] [--no-footer] [--clipboard | --shot] [--new-window] [FILE...]   open files (the clipboard picture, a new screenshot) in Épreuve
        fili-preview ctl [--pid PID] open FILE | action NAME [ARG] | state | actions | page N | zoom VALUE | search TEXT | text [FROM [TO]] | grab FILE";
 
 /// The files of the command line (absolute paths), without the options
@@ -35,7 +35,15 @@ pub fn files_of(args: &[String]) -> Vec<String> {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    // --shot: niri's screenshot tool first; the picture taken then opens like --clipboard (nothing taken: nothing opens)
+    if args.iter().any(|a| a == "--shot") {
+        if !files::take_screenshot() {
+            return;
+        }
+        args.retain(|a| a != "--shot");
+        args.push("--clipboard".into());
+    }
     match args.first().map(String::as_str) {
         Some("-V" | "--version") => {
             println!("fili-preview {}", env!("CARGO_PKG_VERSION"));

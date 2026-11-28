@@ -40,8 +40,8 @@ void ep_free(void *p) { free(p); }
 
 fz_context *ep_new_context(void)
 {
-	/* 128 MB of resource cache (fonts, decoded images): the pages themselves are cached by the Rust side */
-	fz_context *ctx = fz_new_context(NULL, NULL, 128 << 20);
+	/* 64 MB of resource cache (fonts, decoded images): the pages themselves are cached by the Rust side */
+	fz_context *ctx = fz_new_context(NULL, NULL, 64 << 20);
 	if (!ctx) {
 		strcpy(last_error, "cannot create the MuPDF context");
 		return NULL;

@@ -707,7 +707,7 @@ impl qobject::Fili {
     }
 
     pub fn start_clipboard(&self) -> bool {
-        args().iter().any(|a| a == "--clipboard")
+        args().iter().any(|a| a == "--clipboard" || a == "--shot")
     }
 
     pub fn kind_of(&self, path: &QString) -> QString {
@@ -1788,7 +1788,7 @@ struct FrameCache {
     tick: u64,
 }
 
-const CACHE_BYTES: usize = 160 << 20;
+const CACHE_BYTES: usize = 96 << 20;
 
 fn frame_cache() -> &'static Mutex<FrameCache> {
     static C: OnceLock<Mutex<FrameCache>> = OnceLock::new();

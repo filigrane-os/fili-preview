@@ -14,8 +14,13 @@ pictures (PNG, JPEG, animated GIF and WebP, TIFF, AVIF, HEIC, JPEG XL, SVG…), 
 - **Live reload**: a file rewritten on disk (a LaTeX build, a scan, a script) reloads in place, page and zoom kept.
 - **Inspector** (Ctrl+I): what a file says about whoever made it (GPS position of a photo, author, camera serial number,
   software), and *Export without Metadata*.
-- One window: `fili-preview FILE` hands the file to the window already open. `fili-preview --clipboard` opens the picture on
-  the clipboard.
+- **Markup**: highlight, underline, strike out, pen, shapes, arrows, text, notes, signature, redaction and form filling, written
+  into the PDF (any reader shows them); on a picture arrows, shapes, text, numbered steps, blur, pixelate, crop, turn, flip,
+  resize. Page operations: rotate, delete, reorder by dragging thumbnails, insert, extract, merge by dropping a thumbnail on
+  another tab. Undo / Redo; saving goes through one `fili-tx` transaction (`fili-tx undo` gives the original back).
+- **Screenshots**: `fili-preview --shot` runs niri's screenshot tool and opens the picture with the Markup bar (Ctrl+C copies
+  it back marked up, Ctrl+S saves it in the screenshot folder); `--clipboard` opens the picture already on the clipboard.
+- One window: `fili-preview FILE` hands the file to the window already open.
 - Commands for the bar menu, scripts and the assistant: `fili-preview ctl [--pid PID] open FILE | page N | zoom VALUE |
   search TEXT | text [FROM [TO]] | state | actions | action NAME | grab FILE`.
 - Settings (optional): `~/.config/filigrane/fili-preview.toml` (Settings… writes a commented one).
@@ -34,6 +39,14 @@ sudo make install PREFIX=/usr
 
 Lives in `filigrane-os/fili-preview`; the Filigrane distribution pins a tag (`apps/fili-preview/upstream`). Everything it brings
 to the desktop (launcher, icon, `shell/`: fallback menu of the bar, ctl catalog, brief of Lia) is installed by `make install`.
+
+## Weight
+
+Measured on each release (release build, window open and idle, CPU averaged over 10 s).
+
+| Version | Window RAM (RSS), empty | With an A4 PDF at 146 % | CPU idle |
+|---|---|---|---|
+| 0.1.0 (develop, before release) | 81 MB | 152 MB | 0 % |
 
 ## Licence
 

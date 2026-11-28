@@ -350,3 +350,34 @@ mod screenshot_tests {
         assert_eq!(strftime("Shot %Y-%m-%d %H-%M-%S.png", &t), "Shot 2026-11-28 09-05-07.png");
     }
 }
+
+/// What the clipboard holds now, to see it change: its types and the size and hash of its picture (None without one)
+pub fn clipboard_picture() -> Option<(usize, u64)> {
+    use std::hash::{Hash, Hasher};
+    let types = Command::new("wl-paste").arg("--list-types").stderr(Stdio::null()).output().ok()?;
+    if !String::from_utf8_lossy(&types.stdout).lines().any(|l| l.trim() == "image/png") {
+        return None;
+    }
+    let out = Command::new("wl-paste").args(["--no-newline", "--type", "image/png"]).stderr(Stdio::null()).output().ok()?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    out.stdout.hash(&mut h);
+    Some((out.stdout.len(), h.finish()))
+}
+
+/// `fili-preview --shot`: niri's screenshot tool, then the new picture of the clipboard (true when one came within a minute;
+/// Esc in niri's tool gives none)
+pub fn take_screenshot() -> bool {
+    let before = clipboard_picture();
+    let started = Command::new("niri").args(["msg", "action", "screenshot"]).stdin(Stdio::null()).stdout(Stdio::null()).status();
+    if !started.is_ok_and(|s| s.success()) {
+        return false;
+    }
+    for _ in 0..240 {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let now = clipboard_picture();
+        if now.is_some() && now != before {
+            return true;
+        }
+    }
+    false
+}
