@@ -58,6 +58,12 @@
       "reads": false
     },
     {
+      "verb": "size",
+      "args": "WIDTH HEIGHT",
+      "summary": "Resize the window (tests of the layout)",
+      "reads": false
+    },
+    {
       "verb": "grab",
       "args": "FILE",
       "summary": "Write a PNG picture of the window to FILE (tests)",

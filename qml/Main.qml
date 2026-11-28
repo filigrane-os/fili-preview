@@ -428,6 +428,12 @@ ApplicationWindow {
                 const from = isNaN(p[0]) ? (win.view ? win.view.currentPage + 1 : 1) : p[0];
                 const to = isNaN(p[1]) ? from : p[1];
                 answer = win.doc ? { ok: true, text: win.doc.pageText(from - 1, to - 1) } : { ok: false, error: "no document" };
+            } else if (verb === "size") {
+                // The size of the window (tests of the layout at several widths)
+                const wh = arg.split(" ").map(x => parseInt(x));
+                win.width = Math.max(win.minimumWidth, wh[0] || win.width);
+                win.height = Math.max(win.minimumHeight, wh[1] || win.height);
+                answer = { ok: true, width: win.width, height: win.height };
             } else if (verb === "mark") {
                 // What a tool of the Markup bar does with the mouse, from a script (tests): {tool, page, pts: [[x, y], ...], text}
                 answer = win.markCommand(arg);
@@ -1102,7 +1108,8 @@ ApplicationWindow {
                 id: search
                 visible: win.tab !== null
                 anchors { right: liaButton.visible ? liaButton.left : windowButton.visible ? windowButton.left : closeButton.visible ? closeButton.left : parent.right; rightMargin: liaButton.visible || windowButton.visible || closeButton.visible ? FiliTheme.space3 : FiliTheme.margin; verticalCenter: parent.verticalCenter }
-                width: visible ? 180 : 0
+                // Narrower in a narrow window, so that the title keeps some room
+                width: visible ? (win.width < 900 ? 130 : 180) : 0
                 height: 26
                 placeholder: Fili.tr("Search")
                 clearable: true
