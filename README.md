@@ -28,7 +28,8 @@ pictures (PNG, JPEG, animated GIF and WebP, TIFF, AVIF, HEIC, JPEG XL, SVG…), 
 ## Build
 
 Needs Rust, Qt 6 (qt6-base-devel, qt6-declarative-devel, qt6-svg-devel) and MuPDF's static library (`mupdf-devel` on Void;
-`MUPDF_DIR=/prefix` for another copy).
+`MUPDF_DIR=/prefix` for another copy). At run time `qt6-imageformats` reads WebP and TIFF; HEIC, AVIF and JPEG XL need the
+optional `kf6-kimageformats` (heavier: libraw, OpenEXR, libheif, libjxl).
 
 ```sh
 make            # release build
