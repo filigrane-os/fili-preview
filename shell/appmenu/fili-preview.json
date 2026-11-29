@@ -98,6 +98,10 @@
           "exec": "fili-preview ctl --pid %pid action reduce"
         },
         {
+          "label": "Compare With…",
+          "exec": "fili-preview ctl --pid %pid action compare"
+        },
+        {
           "label": "Export Picture…",
           "exec": "fili-preview ctl --pid %pid action export-image"
         },

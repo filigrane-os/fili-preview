@@ -52,6 +52,12 @@
       "reads": true
     },
     {
+      "verb": "compare",
+      "args": "MODE [PAGE]",
+      "summary": "Show the open comparison as changes, overlay or side, at PAGE (tests)",
+      "reads": false
+    },
+    {
       "verb": "mark",
       "args": "JSON",
       "summary": "Do what a Markup tool does with the mouse: {tool, page, pts: [[x, y], ...], text} (tests)",
@@ -115,6 +121,10 @@
     {
       "name": "reduce",
       "label": "Reduce File Size…"
+    },
+    {
+      "name": "compare",
+      "label": "Compare With…"
     },
     {
       "name": "reveal",

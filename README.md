@@ -14,6 +14,9 @@ pictures (PNG, JPEG, animated GIF and WebP, TIFF, AVIF, HEIC, JPEG XL, SVG…), 
 - **Live reload**: a file rewritten on disk (a LaTeX build, a scan, a script) reloads in place, page and zoom kept.
 - **Inspector** (Ctrl+I): what a file says about whoever made it (GPS position of a photo, author, camera serial number,
   software), and *Export without Metadata*.
+- **Compare With…** (File menu): two versions of a PDF or a picture: the words replaced, removed or added with their pages,
+  an overlay where what only the old version has is red, what only the new one has is green and every changed place is
+  framed, or both pages side by side.
 - **Reduce File Size** (File menu): a copy of a PDF or picture under the size you give (the limit of a mail, of a form), its
   size shown before anything is written. A PDF loses unused objects first, then its pictures go to fewer dots per inch and
   JPEG, its fonts are subset; a picture becomes a lighter JPEG, then smaller. Without a window:

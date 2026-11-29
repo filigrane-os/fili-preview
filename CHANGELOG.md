@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- *Compare With…* (File menu): two versions of a PDF or a picture, the current tab against another tab or a file (the
+  older file is the old version). *Changes*: every word replaced, removed or added over the whole text, with its pages; a click
+  shows it. *Overlay*: a page of each at the same scale, the shared ink faded, ink only in the old version red, only in the new
+  one green, each changed place framed in orange, and how many places changed. *Side by side*. Diff and rendering off the
+  interface thread (crate `similar` for the word diff). `ctl action compare FILE` and `ctl compare MODE [PAGE]` drive it.
 - *Reduce File Size…* (File menu): a copy of a PDF or picture under a size in MB, computed away from the window and its size
   shown before saving. PDF: lossless clean-up first, then pictures down a ladder of dots per inch and JPEG quality, fonts subset
   (MuPDF's image rewriter); picture: JPEG at a falling quality, then smaller (PNG kept for a picture with transparency).

@@ -176,6 +176,33 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "fileInfo"]
         fn file_info(self: &Fili, path: &QString) -> QString;
+
+        // Compare two versions (see src/compare.rs). Each side is a document number (a paged document open in a tab), or 0
+        // with the path of a picture. `compareText`: the words removed and added, answered by `compared(run, json)` with
+        // JSON {changes: [{old, new, page_old, page_new}], truncated} (old empty: added; new empty: removed)
+        #[qinvokable]
+        #[cxx_name = "compareText"]
+        fn compare_text(self: &Fili, run: i32, old_doc: i32, new_doc: i32);
+        #[qsignal]
+        fn compared(self: Pin<&mut Fili>, run: i32, json: &QString);
+        // One page of each rendered `width` pixels wide (the same scale for both) and their overlay, answered by
+        // `comparedPage(run, json)`: {ok, error, old, new, overlay (PNG paths), changed (share of pixels, 0..1), pixels, zones}
+        #[qinvokable]
+        #[cxx_name = "comparePage"]
+        fn compare_page(
+            self: &Fili,
+            run: i32,
+            old_doc: i32,
+            old_path: &QString,
+            page_old: i32,
+            new_doc: i32,
+            new_path: &QString,
+            page_new: i32,
+            width: i32,
+        );
+        #[qsignal]
+        #[cxx_name = "comparedPage"]
+        fn compared_page(self: Pin<&mut Fili>, run: i32, json: &QString);
     }
 
     extern "RustQt" {
@@ -472,7 +499,7 @@ use cxx_qt_lib::{QImage, QImageFormat, QPainterRenderHint, QRect, QString, c_voi
 use serde_json::json;
 
 use crate::doc::engine::{self, Priority};
-use crate::doc::mupdf::Char;
+use crate::doc::mupdf::{Char, Pixels};
 use crate::doc::{self, Kind};
 use crate::{files, i18n, theme, window};
 
@@ -627,6 +654,102 @@ impl cxx_qt::Initialize for qobject::Fili {
 }
 
 impl qobject::Fili {
+    pub fn compare_text(&self, run: i32, old_doc: i32, new_doc: i32) {
+        let qt = self.qt_thread();
+        engine::spawn(Priority::Urgent, move |mu| {
+            let text_of = |mu: &mut crate::doc::mupdf::Mu, id: i32| -> Vec<String> {
+                if id <= 0 {
+                    return Vec::new();
+                }
+                let n = mu.count(id as u32).unwrap_or(0);
+                (0..n)
+                    .map(|p| {
+                        let chars = mu.chars(id as u32, p).unwrap_or_default();
+                        doc::text(&chars, 0, chars.len())
+                    })
+                    .collect()
+            };
+            let (old, new) = (text_of(mu, old_doc), text_of(mu, new_doc));
+            std::thread::spawn(move || {
+                let changes = crate::compare::text_changes(&old, &new);
+                let truncated = changes.len() >= crate::compare::MAX_CHANGES;
+                let list: Vec<_> = changes
+                    .iter()
+                    .map(|c| json!({ "old": c.old, "new": c.new, "page_old": c.page_old, "page_new": c.page_new }))
+                    .collect();
+                let answer = json!({ "changes": list, "truncated": truncated }).to_string();
+                let _ = qt.queue(move |mut f| f.as_mut().compared(run, &QString::from(&answer)));
+            });
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn compare_page(
+        &self,
+        run: i32,
+        old_doc: i32,
+        old_path: &QString,
+        page_old: i32,
+        new_doc: i32,
+        new_path: &QString,
+        page_new: i32,
+        width: i32,
+    ) {
+        let qt = self.qt_thread();
+        let (old_path, new_path) = (old_path.to_string(), new_path.to_string());
+        // Pictures of one run in a folder of their own, the older runs removed (the window's Image would keep a cached
+        // picture under the same name)
+        let base = app_state_dir().join("compare").join(std::process::id().to_string());
+        if let Ok(read) = std::fs::read_dir(&base) {
+            for e in read.flatten().filter(|e| e.file_name().to_string_lossy() != run.to_string()) {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+        let dir = base.join(run.to_string());
+        engine::spawn(Priority::Urgent, move |mu| {
+            // A picture is opened for the time of the rendering under a number of its own
+            let mut render = |doc: i32, path: &str, page: i32, tmp: u32, scale: Option<f32>| -> Result<(Pixels, f32), String> {
+                let id = if doc > 0 { doc as u32 } else { mu.open(tmp, path).map(|_| tmp)? };
+                let r = (|| {
+                    let b = mu.bounds(id, page)?;
+                    let s = scale.unwrap_or(width.max(64) as f32 / (b[2] - b[0]).max(1.0));
+                    mu.render(id, page, s, None).map(|p| (p, s))
+                })();
+                if doc <= 0 {
+                    mu.close(tmp);
+                }
+                r
+            };
+            let pair = render(old_doc, &old_path, page_old, u32::MAX - 10, None)
+                .and_then(|(old, s)| render(new_doc, &new_path, page_new, u32::MAX - 11, Some(s)).map(|(new, _)| (old, new)));
+            std::thread::spawn(move || {
+                let answer = match pair.and_then(|(old, new)| {
+                    let o = crate::compare::overlay((&old.data, old.w as u32, old.h as u32), (&new.data, new.w as u32, new.h as u32));
+                    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                    let name = |what: &str| dir.join(format!("{what}-{page_old}-{page_new}.png"));
+                    let save = |p: &Path, data: Vec<u8>, w: i32, h: i32| {
+                        image::RgbaImage::from_raw(w as u32, h as u32, data)
+                            .ok_or_else(|| "bad picture".to_string())?
+                            .save(p)
+                            .map_err(|e| e.to_string())
+                    };
+                    let (po, pn, pv) = (name("old"), name("new"), name("overlay"));
+                    save(&po, old.data, old.w, old.h)?;
+                    save(&pn, new.data, new.w, new.h)?;
+                    save(&pv, o.px, o.w as i32, o.h as i32)?;
+                    let s = |p: &Path| p.display().to_string();
+                    Ok(json!({ "ok": true, "old": s(&po), "new": s(&pn), "overlay": s(&pv), "changed": o.share, "pixels": o.changed, "zones": o.zones,
+                        "page_old": page_old, "page_new": page_new }))
+                }) {
+                    Ok(j) => j,
+                    Err(e) => json!({ "ok": false, "error": e }),
+                };
+                let answer = answer.to_string();
+                let _ = qt.queue(move |mut f| f.as_mut().compared_page(run, &QString::from(&answer)));
+            });
+        });
+    }
+
     pub fn reply(&self, id: i32, answer: &QString) {
         crate::ctl::reply(id, &answer.to_string());
     }

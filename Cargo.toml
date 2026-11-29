@@ -15,6 +15,8 @@ env_logger = { version = "0.11", default-features = false }
 libc = "0.2.191"
 log = "0.4"
 serde_json = "1"
+# Compare two versions: word diff of the page texts
+similar = { version = "2", default-features = false }
 # Source code highlighted with the grammars it carries (pure Rust regular expressions, no Oniguruma)
 syntect = { version = "5", default-features = false, features = ["default-syntaxes", "regex-fancy", "parsing"] }
 # EXIF of photos (Inspector: camera, date, GPS position)

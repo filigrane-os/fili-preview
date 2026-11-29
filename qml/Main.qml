@@ -323,6 +323,7 @@ ApplicationWindow {
         "export-pdf": { on: () => win.view !== null && !win.view.textual, run: () => win.exportAs("pdf") },
         "export-clean": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => win.exportAs("clean") },
         "reduce": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => reduceDialog.ask() },
+        "compare": { on: () => win.doc !== null && (win.view.paged || win.view.image), run: () => compareDialog.ask() },
         "reveal": { on: () => win.doc !== null, run: () => Fili.reveal(win.doc.path) },
         "copy": { on: () => win.doc !== null, run: () => win.copy() },
         "select-all": { on: () => win.doc !== null, run: () => win.selectAll() },
@@ -383,12 +384,20 @@ ApplicationWindow {
         "window-actions": { on: () => win.windowButtons, run: () => windowPanel.visible ? windowPanel.close() : windowPanel.open() },
         "shortcuts": { on: () => true, run: () => shortcutsCard.open() }
     })
-    function runAction(name) {
+    // `arg`: what follows the name in `ctl action NAME ARG` (compare: the file to compare with, without the dialog)
+    function runAction(name, arg) {
         const a = actions[name];
         if (!a)
             return { ok: false, error: "unknown action: " + name + " (fili-preview ctl actions lists them)" };
         if (!a.on())
             return { ok: false, error: "action disabled now: " + name };
+        if (name === "compare" && arg) {
+            const first = doc;
+            if (!openFile(arg, false) || doc === first)
+                return { ok: false, error: "cannot compare with: " + arg };
+            compareView.start(first, doc);
+            return { ok: true };
+        }
         a.run();
         return { ok: true };
     }
@@ -407,7 +416,7 @@ ApplicationWindow {
         function onCommand(id, verb, arg) {
             let answer;
             if (verb === "action")
-                answer = win.runAction(arg.split(" ")[0]);
+                answer = win.runAction(arg.split(" ")[0], arg.split(" ").slice(1).join(" "));
             else if (verb === "actions")
                 answer = { ok: true, actions: Object.keys(win.actions).map(n => ({ name: n, enabled: win.actions[n].on() })) };
             else if (verb === "state")
@@ -439,6 +448,17 @@ ApplicationWindow {
                 win.width = Math.max(win.minimumWidth, wh[0] || win.width);
                 win.height = Math.max(win.minimumHeight, wh[1] || win.height);
                 answer = { ok: true, width: win.width, height: win.height };
+            } else if (verb === "compare") {
+                // The open comparison in one mode, at one page (tests): MODE [PAGE]
+                const a = arg.split(" ");
+                if (!compareView.visible)
+                    answer = { ok: false, error: "no comparison open (action compare FILE)" };
+                else {
+                    compareView.mode = a[0];
+                    if (a[1])
+                        compareView.turnTo(parseInt(a[1]) - 1);
+                    answer = { ok: true, mode: compareView.mode, changes: compareView.changes.length };
+                }
             } else if (verb === "mark") {
                 // What a tool of the Markup bar does with the mouse, from a script (tests): {tool, page, pts: [[x, y], ...], text}
                 answer = win.markCommand(arg);
@@ -2050,6 +2070,50 @@ ApplicationWindow {
         }
         actions: FiliButton { label: Fili.tr("Clear"); onClicked: { pad.strokes = []; pad.requestPaint(); } }
     }
+    // Compare With…: another open tab (a document or a picture), or a file opened for it
+    FiliDialog {
+        id: compareDialog
+        parent: frame
+        title: Fili.tr("Compare With")
+        showConfirm: false
+        cardWidth: 420
+        property var others: []
+        function ask() {
+            others = win.tabs.filter(t => t.doc !== win.doc && (t.doc.kind === "paged" || t.doc.kind === "image"));
+            open();
+        }
+        Text {
+            width: parent ? parent.width : 380
+            text: compareDialog.others.length > 0 ? Fili.tr("Compare %1 with:").replace("%1", win.doc ? win.doc.title : "") : Fili.tr("Choose the other version of %1.").replace("%1", win.doc ? win.doc.title : "")
+            wrapMode: Text.Wrap
+            font.family: FiliTheme.font
+            font.pixelSize: FiliTheme.size
+            color: FiliTheme.textSecondary
+        }
+        Repeater {
+            model: compareDialog.others
+            FiliButton {
+                required property var modelData
+                label: modelData.doc.title
+                onClicked: {
+                    compareDialog.close();
+                    compareView.start(win.doc, modelData.doc);
+                }
+            }
+        }
+        actions: FiliButton {
+            label: Fili.tr("Choose a File…")
+            onClicked: {
+                compareDialog.close();
+                compareFileDialog.open();
+            }
+        }
+    }
+    CompareView {
+        id: compareView
+        parent: frame
+        onClosed: if (win.view) win.view.forceActiveFocus()
+    }
     // Reduce File Size: a copy under a size in MB (the limit of a mail, of a form), computed while the dialog is open and its
     // size shown before anything is written; Save As… then keeps it as a new file
     FiliDialog {
@@ -2257,6 +2321,17 @@ ApplicationWindow {
             onAccepted: {
                 for (const u of selectedFiles)
                     win.openFile(decodeURIComponent(String(u).replace(/^file:\/\//, "")), false);
+            }
+        }
+        FileDialog {
+            id: compareFileDialog
+            title: Fili.tr("Compare With")
+            fileMode: FileDialog.OpenFile
+            nameFilters: [Fili.tr("Documents and pictures") + " (*.pdf *.epub *.cbz *.xps *.png *.jpg *.jpeg *.webp *.tif *.tiff *.bmp)", Fili.tr("All files") + " (*)"]
+            onAccepted: {
+                const first = win.doc;
+                if (win.openFile(decodeURIComponent(String(selectedFile).replace(/^file:\/\//, "")), false) && win.doc !== first)
+                    compareView.start(first, win.doc);
             }
         }
         FileDialog {
