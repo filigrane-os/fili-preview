@@ -102,6 +102,10 @@
           "exec": "fili-preview ctl --pid %pid action compare"
         },
         {
+          "label": "Recognise Text…",
+          "exec": "fili-preview ctl --pid %pid action ocr"
+        },
+        {
           "label": "Export Picture…",
           "exec": "fili-preview ctl --pid %pid action export-image"
         },

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- *Recognise Text…* (File menu): a scanned PDF or a photo of a page becomes a searchable copy. Each page without text is
+  rendered at 300 dpi and read by tesseract (optional package `tesseract-ocr` and its languages, run only when asked, on a
+  thread, page by page with a progress bar, stopped by closing the dialog); pages that already have text are kept as they are.
+  The languages come from the locale (French and English here) and can be changed. `ctl action ocr LANGUAGES` starts it.
 - *Light Table* (View menu, F7): the pictures of a folder in a grid, sorted from the keyboard: P keeps, X rejects, U clears,
   Space shows the picture big, Return opens it; filters for kept, rejected and not sorted yet. The marks stay per folder; *Move
   Rejected to Trash…* sends the rejected ones to the Trash in one fili-tx transaction (`fili-tx undo` brings them back).

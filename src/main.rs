@@ -12,6 +12,7 @@ mod i18n;
 mod imageops;
 mod inspect;
 mod logs;
+mod ocr;
 mod reduce;
 mod save;
 mod table;

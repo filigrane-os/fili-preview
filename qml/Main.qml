@@ -325,6 +325,7 @@ ApplicationWindow {
         "reduce": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => reduceDialog.ask() },
         "compare": { on: () => win.doc !== null && (win.view.paged || win.view.image), run: () => compareDialog.ask() },
         "light-table": { on: () => win.view !== null && win.view.image, run: () => lightTable.start(win.doc.path) },
+        "ocr": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => ocrDialog.ask() },
         "reveal": { on: () => win.doc !== null, run: () => Fili.reveal(win.doc.path) },
         "copy": { on: () => win.doc !== null, run: () => win.copy() },
         "select-all": { on: () => win.doc !== null, run: () => win.selectAll() },
@@ -385,13 +386,21 @@ ApplicationWindow {
         "window-actions": { on: () => win.windowButtons, run: () => windowPanel.visible ? windowPanel.close() : windowPanel.open() },
         "shortcuts": { on: () => true, run: () => shortcutsCard.open() }
     })
-    // `arg`: what follows the name in `ctl action NAME ARG` (compare: the file to compare with, without the dialog)
+    // `arg`: what follows the name in `ctl action NAME ARG` (compare: the file to compare with, without the dialog; ocr: the
+    // languages, the recognition started)
     function runAction(name, arg) {
         const a = actions[name];
         if (!a)
             return { ok: false, error: "unknown action: " + name + " (fili-preview ctl actions lists them)" };
         if (!a.on())
             return { ok: false, error: "action disabled now: " + name };
+        if (name === "ocr" && arg) {
+            // ctl action ocr LANGUAGES: the dialog, already started (tests, the assistant)
+            ocrDialog.ask();
+            ocrDialog.languages = arg;
+            ocrDialog.accept();
+            return { ok: true };
+        }
         if (name === "compare" && arg) {
             const first = doc;
             if (!openFile(arg, false) || doc === first)
@@ -642,11 +651,11 @@ ApplicationWindow {
         exportKind = kind;
         const base = doc.path.replace(/\.[^./]*$/, "");
         const pdf = kind === "pdf" || kind === "extract" || kind === "save-as";
-        const ext = pdf ? "pdf" : kind === "image" ? "png" : kind === "reduced" ? reduceDialog.result.ext : doc.path.split(".").pop();
+        const ext = pdf || kind === "ocr" ? "pdf" : kind === "image" ? "png" : kind === "reduced" ? reduceDialog.result.ext : doc.path.split(".").pop();
         const pages = targetPages();
-        exportDialog.title = ({ pdf: Fili.tr("Export as PDF"), clean: Fili.tr("Export without Metadata"), extract: Fili.tr("Extract Pages"), "save-as": Fili.tr("Save As"), image: Fili.tr("Export Picture"), reduced: Fili.tr("Reduce File Size") })[kind];
-        exportDialog.nameFilters = pdf ? ["PDF (*.pdf)"] : kind === "image" ? ["PNG (*.png)", "JPEG (*.jpg *.jpeg)", "WebP (*.webp)", "TIFF (*.tif *.tiff)", "PDF (*.pdf)"] : [ext.toUpperCase() + " (*." + ext + ")"];
-        const suffix = kind === "clean" ? " " + Fili.tr("(clean)") : kind === "reduced" ? " " + Fili.tr("(reduced)") : kind === "image" ? " " + Fili.tr("(marked up)") : kind === "extract" ? " " + Fili.tr("(pages %1)").replace("%1", pages.map(p => p + 1).join(", ")) : kind === "save-as" ? " " + Fili.tr("(copy)") : "";
+        exportDialog.title = ({ pdf: Fili.tr("Export as PDF"), clean: Fili.tr("Export without Metadata"), extract: Fili.tr("Extract Pages"), "save-as": Fili.tr("Save As"), image: Fili.tr("Export Picture"), reduced: Fili.tr("Reduce File Size"), ocr: Fili.tr("Recognise Text") })[kind];
+        exportDialog.nameFilters = pdf || kind === "ocr" ? ["PDF (*.pdf)"] : kind === "image" ? ["PNG (*.png)", "JPEG (*.jpg *.jpeg)", "WebP (*.webp)", "TIFF (*.tif *.tiff)", "PDF (*.pdf)"] : [ext.toUpperCase() + " (*." + ext + ")"];
+        const suffix = kind === "clean" ? " " + Fili.tr("(clean)") : kind === "reduced" ? " " + Fili.tr("(reduced)") : kind === "ocr" ? " " + Fili.tr("(searchable)") : kind === "image" ? " " + Fili.tr("(marked up)") : kind === "extract" ? " " + Fili.tr("(pages %1)").replace("%1", pages.map(p => p + 1).join(", ")) : kind === "save-as" ? " " + Fili.tr("(copy)") : "";
         exportDialog.selectedFile = Fili.url(base + suffix + "." + ext);
         exportDialog.open();
     }
@@ -2086,6 +2095,97 @@ ApplicationWindow {
         }
         actions: FiliButton { label: Fili.tr("Clear"); onClicked: { pad.strokes = []; pad.requestPaint(); } }
     }
+    // Recognise Text…: tesseract reads the pages without text (a scan, a photo of a page) into a searchable copy; the
+    // languages from the user's locale, page by page with a progress bar, then Save As… keeps the copy
+    FiliDialog {
+        id: ocrDialog
+        parent: frame
+        title: Fili.tr("Recognise Text")
+        cardWidth: 440
+        property var info: ({ program: false, languages: [], default: "" })
+        property alias languages: langField.text
+        property int run: -1
+        property int page: 0
+        property int count: 0
+        property var result: null
+        readonly property bool busy: run >= 0 && result === null
+        confirmLabel: result !== null && result.ok ? Fili.tr("Save As…") : Fili.tr("Recognise")
+        confirmEnabled: info.program && !busy && (result !== null ? result.ok && result.read > 0 : langField.text.trim() !== "")
+        function ask() {
+            info = JSON.parse(Fili.ocrInfo());
+            langField.text = Fili.uiState("ocr_languages") !== "" ? Fili.uiState("ocr_languages") : info.default;
+            run = -1;
+            result = null;
+            page = 0;
+            count = 0;
+            open();
+        }
+        onAccepted: {
+            if (result !== null && result.ok) {
+                win.exportAs("ocr");
+                return;
+            }
+            Fili.setUiState("ocr_languages", langField.text.trim());
+            result = null;
+            run = win.doc.recognise(langField.text.trim());
+            // The dialog stays open while it works
+            open();
+        }
+        // Closed while it works: the run stops
+        onRejected: if (busy && win.doc) win.doc.recognise("")
+        Connections {
+            target: win.doc
+            function onRecognising(run, page, count) {
+                if (run === ocrDialog.run) {
+                    ocrDialog.page = page;
+                    ocrDialog.count = count;
+                }
+            }
+            function onRecognised(run, json) {
+                if (run === ocrDialog.run)
+                    ocrDialog.result = JSON.parse(json);
+            }
+        }
+        Text {
+            width: parent ? parent.width : 400
+            text: !ocrDialog.info.program ? Fili.tr("Recognising text needs tesseract and its languages: sudo xbps-install tesseract-ocr tesseract-ocr-fra tesseract-ocr-eng")
+                : ocrDialog.busy ? (ocrDialog.count > 0 ? Fili.tr("Reading page %1 of %2…").replace("%1", ocrDialog.page + 1).replace("%2", ocrDialog.count) : Fili.tr("Preparing…"))
+                : ocrDialog.result === null ? Fili.tr("The pages without text are read by tesseract; the copy can then be searched, selected and copied. Pages that already have text stay as they are.")
+                : !ocrDialog.result.ok ? ocrDialog.result.error
+                : ocrDialog.result.read === 0 ? Fili.tr("Every page already has text: nothing to recognise.")
+                : Fili.tr("Pages read: %1 · already text: %2 · searchable copy: %3").replace("%1", ocrDialog.result.read).replace("%2", ocrDialog.result.kept).replace("%3", ocrDialog.result.size_text)
+            wrapMode: Text.Wrap
+            font.family: FiliTheme.font
+            font.pixelSize: FiliTheme.size
+            color: ocrDialog.result !== null && !ocrDialog.result.ok ? FiliTheme.danger : FiliTheme.textSecondary
+        }
+        FiliProgressBar {
+            width: parent ? parent.width : 400
+            visible: ocrDialog.busy
+            indeterminate: ocrDialog.count === 0
+            value: ocrDialog.count > 0 ? ocrDialog.page / ocrDialog.count : 0
+        }
+        Row {
+            visible: ocrDialog.info.program && ocrDialog.result === null && !ocrDialog.busy
+            spacing: FiliTheme.space2
+            Text { anchors.verticalCenter: parent.verticalCenter; text: Fili.tr("Languages"); font.family: FiliTheme.font; font.pixelSize: FiliTheme.size; color: FiliTheme.text }
+            FiliTextField {
+                id: langField
+                width: 160
+                placeholder: "fra+eng"
+                onAccepted: ocrDialog.accept()
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 160
+                text: Fili.tr("installed: %1").replace("%1", ocrDialog.info.languages.join(", "))
+                elide: Text.ElideRight
+                font.family: FiliTheme.font
+                font.pixelSize: FiliTheme.sizeSmall
+                color: FiliTheme.textSecondary
+            }
+        }
+    }
     // Compare With…: another open tab (a document or a picture), or a file opened for it
     FiliDialog {
         id: compareDialog
@@ -2383,7 +2483,7 @@ ApplicationWindow {
             onAccepted: {
                 const path = decodeURIComponent(String(selectedFile).replace(/^file:\/\//, ""));
                 const k = win.exportKind;
-                const err = k === "pdf" ? win.doc.exportPdf(path) : k === "clean" ? win.doc.exportClean(path) : k === "reduced" ? win.doc.keepReduced(reduceDialog.result.path, path) : k === "extract" ? win.doc.extractPages(JSON.stringify(win.targetPages()), path) : win.doc.saveAs(path);
+                const err = k === "pdf" ? win.doc.exportPdf(path) : k === "clean" ? win.doc.exportClean(path) : k === "reduced" ? win.doc.keepReduced(reduceDialog.result.path, path) : k === "ocr" ? win.doc.keepReduced(ocrDialog.result.path, path) : k === "extract" ? win.doc.extractPages(JSON.stringify(win.targetPages()), path) : win.doc.saveAs(path);
                 const done = k === "save-as" ? Fili.tr("Saved as %1") : Fili.tr("Exported: %1");
                 win.notify(err === "" ? done.replace("%1", path.split("/").pop()) : err, err !== "");
             }

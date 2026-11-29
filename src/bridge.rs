@@ -176,6 +176,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "fileInfo"]
         fn file_info(self: &Fili, path: &QString) -> QString;
+        // Recognise Text: whether tesseract is there and its languages, JSON {program, languages: [...], default: "fra+eng"}
+        #[qinvokable]
+        #[cxx_name = "ocrInfo"]
+        fn ocr_info(self: &Fili) -> QString;
         // Light table: the files of the JSON list to the Trash in one fili-tx transaction; "" or the error, and the count in
         // the JSON answer {ok, count, error}
         #[qinvokable]
@@ -434,7 +438,16 @@ pub mod qobject {
         fn reduce(self: Pin<&mut EpDocument>, megabytes: f64) -> i32;
         #[qsignal]
         fn reduced(self: Pin<&mut EpDocument>, run: i32, json: &QString);
-        // Keeps a result of `reduce` at `dest` (a new file, registered with fili-tx); "" or the error
+        // Recognise Text: tesseract reads the pages without text into a copy, away from the window (src/ocr.rs); the number
+        // of this run, `recognising(run, page, count)` before each page, then `recognised(run, json)`: {ok, error, path, read,
+        // kept, size_text}. A new run (or `languages` empty) stops the one going on.
+        #[qinvokable]
+        fn recognise(self: Pin<&mut EpDocument>, languages: &QString) -> i32;
+        #[qsignal]
+        fn recognising(self: Pin<&mut EpDocument>, run: i32, page: i32, count: i32);
+        #[qsignal]
+        fn recognised(self: Pin<&mut EpDocument>, run: i32, json: &QString);
+        // Keeps a result of `reduce` or `recognise` at `dest` (a new file, registered with fili-tx); "" or the error
         #[qinvokable]
         #[cxx_name = "keepReduced"]
         fn keep_reduced(self: &EpDocument, path: &QString, dest: &QString) -> QString;
@@ -523,6 +536,11 @@ pub fn state_dir() -> PathBuf {
 /// The folder of Épreuve's own state: recent files, last pages, signatures, temporary exports
 pub fn app_state_dir() -> PathBuf {
     state_dir().join("fili-preview")
+}
+
+/// Where Recognise Text works (one folder per window and run)
+fn work_dir() -> PathBuf {
+    app_state_dir().join("work").join(std::process::id().to_string())
 }
 
 /// Where the steps of Reduce File Size are written (one folder per window, emptied at each new reduction)
@@ -663,6 +681,12 @@ impl cxx_qt::Initialize for qobject::Fili {
 }
 
 impl qobject::Fili {
+    pub fn ocr_info(&self) -> QString {
+        let langs = crate::ocr::languages();
+        let default = crate::ocr::default_languages(&langs, &std::env::var("LANG").unwrap_or_default());
+        QString::from(&json!({ "program": crate::ocr::program().is_some(), "languages": langs, "default": default }).to_string())
+    }
+
     pub fn trash_files(&self, paths: &QString) -> QString {
         let list: Vec<String> = serde_json::from_str(&paths.to_string()).unwrap_or_default();
         let answer = match crate::save::trash_all(&list, "Épreuve: light table") {
@@ -1083,6 +1107,8 @@ pub struct EpDocumentRust {
     img_at: usize,
     // Counts the reductions asked (Reduce File Size): an older one still running stops
     reduce_gen: Arc<AtomicU64>,
+    // The same for Recognise Text
+    ocr_gen: Arc<AtomicU64>,
     // The text block being typed again: where it was, what it was, and the place of the undo journal right after it was taken
     // off (anything edited since, and the block goes back the ordinary way)
     reopened: Option<Reopened>,
@@ -1603,9 +1629,74 @@ impl qobject::EpDocument {
         run as i32
     }
 
+    pub fn recognise(mut self: Pin<&mut Self>, languages: &QString) -> i32 {
+        let run = self.ocr_gen.fetch_add(1, Ordering::Relaxed) + 1;
+        let langs = languages.to_string();
+        if langs.is_empty() {
+            return run as i32;
+        }
+        let generation = self.ocr_gen.clone();
+        let (id, pdf, opened) = (self.doc_id as u32, self.pdf, self.opened);
+        let image = self.kind.to_string() == "image";
+        let source = PathBuf::from(if image { self.display.to_string() } else { self.path.to_string() });
+        let base = work_dir();
+        if let Ok(read) = std::fs::read_dir(&base) {
+            for e in read.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("ocr-")) {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+        let dir = base.join(format!("ocr-{run}"));
+        let qt = self.as_mut().qt_thread();
+        let answer = move |o: Result<crate::ocr::Outcome, String>| {
+            let json = match o {
+                Ok(o) => {
+                    let size = std::fs::metadata(&o.path).map(|m| m.len()).unwrap_or(0);
+                    json!({ "ok": true, "path": o.path.display().to_string(), "read": o.read, "kept": o.kept,
+                        "size_text": crate::reduce::megabytes(size) })
+                }
+                Err(e) => json!({ "ok": false, "error": e }),
+            };
+            let _ = qt.queue(move |mut d| d.as_mut().recognised(run as i32, &QString::from(&json.to_string())));
+        };
+        if !(image || (opened && pdf)) {
+            answer(Err(i18n::tr("Only a PDF or a picture can be recognised").to_string()));
+            return run as i32;
+        }
+        let qt2 = self.as_mut().qt_thread();
+        let progress = move |page: usize, count: usize| {
+            let _ = qt2.queue(move |mut d| d.as_mut().recognising(run as i32, page as i32, count as i32));
+        };
+        let go_on = move || generation.load(Ordering::Relaxed) == run;
+        let work = move |src: PathBuf| {
+            std::thread::spawn(move || {
+                let r = crate::ocr::recognise(&src, &langs, &dir, &progress, &go_on);
+                // The unencrypted copy of a PDF made for the run
+                if src.starts_with(work_dir()) {
+                    let _ = std::fs::remove_file(&src);
+                }
+                answer(r)
+            });
+        };
+        if image {
+            work(source);
+        } else {
+            // The PDF as it is now (edits included), written by the worker, then read by a context of its own
+            let plain = work_dir().join(format!("ocr-source-{run}.pdf"));
+            let p = plain.display().to_string();
+            let _ = std::fs::create_dir_all(work_dir());
+            engine::spawn(Priority::Urgent, move |mu| {
+                if let Err(e) = mu.save_plain(id, &p) {
+                    log::warn!("recognise: {e}");
+                }
+                work(plain);
+            });
+        }
+        run as i32
+    }
+
     pub fn keep_reduced(&self, path: &QString, dest: &QString) -> QString {
         let (src, dest) = (PathBuf::from(path.to_string()), PathBuf::from(dest.to_string()));
-        let r = if !src.starts_with(reduce_dir()) {
+        let r = if !src.starts_with(reduce_dir()) && !src.starts_with(work_dir()) {
             Err("not a reduced copy".to_string())
         } else {
             std::fs::copy(&src, &dest).map(|_| crate::save::made(&dest)).map_err(|e| e.to_string())

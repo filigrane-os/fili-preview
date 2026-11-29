@@ -14,6 +14,8 @@ pictures (PNG, JPEG, animated GIF and WebP, TIFF, AVIF, HEIC, JPEG XL, SVG…), 
 - **Live reload**: a file rewritten on disk (a LaTeX build, a scan, a script) reloads in place, page and zoom kept.
 - **Inspector** (Ctrl+I): what a file says about whoever made it (GPS position of a photo, author, camera serial number,
   software), and *Export without Metadata*.
+- **Recognise Text…**: a scan or a photo of a page becomes a searchable PDF (tesseract, optional: `tesseract-ocr` and
+  `tesseract-ocr-fra`, run only when asked).
 - **Light Table** (F7): the photos of a folder in a grid, kept or rejected from the keyboard, the rejected ones to the Trash
   in one `fili-tx` transaction; RAW photos shown by the preview they carry.
 - **Tables and fonts**: a CSV or TSV file as a sortable table, a font file (TTF, OTF, TTC) as a specimen with its licence.

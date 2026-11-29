@@ -325,5 +325,18 @@
   "No pictures in this folder": "Aucune image dans ce dossier",
   "Not sorted yet": "Pas encore triées",
   "P keep · X reject · U clear · Space enlarge · Return open": "P garder · X rejeter · U effacer · Espace agrandir · Entrée ouvrir",
-  "Rejected": "Rejetées"
+  "Rejected": "Rejetées",
+  "(searchable)": "(interrogeable)",
+  "Languages": "Langues",
+  "Only a PDF or a picture can be recognised": "Seuls un PDF ou une image peuvent être reconnus",
+  "Preparing…": "Préparation…",
+  "Reading page %1 of %2…": "Lecture de la page %1 sur %2…",
+  "Recognise": "Reconnaître",
+  "Recognise Text": "Reconnaître le texte",
+  "Recognising text needs tesseract (package tesseract-ocr)": "La reconnaissance du texte demande tesseract (paquet tesseract-ocr)",
+  "Recognising text needs tesseract and its languages: sudo xbps-install tesseract-ocr tesseract-ocr-fra tesseract-ocr-eng": "La reconnaissance du texte demande tesseract et ses langues : sudo xbps-install tesseract-ocr tesseract-ocr-fra tesseract-ocr-eng",
+  "The pages without text are read by tesseract; the copy can then be searched, selected and copied. Pages that already have text stay as they are.": "Les pages sans texte sont lues par tesseract ; la copie peut ensuite être cherchée, sélectionnée et copiée. Les pages qui ont déjà du texte restent telles quelles.",
+  "installed: %1": "installées : %1",
+  "Every page already has text: nothing to recognise.": "Chaque page a déjà du texte : rien à reconnaître.",
+  "Pages read: %1 · already text: %2 · searchable copy: %3": "Pages lues : %1 · déjà du texte : %2 · copie interrogeable : %3"
 }

@@ -138,6 +138,10 @@
       "keys": "F7"
     },
     {
+      "name": "ocr",
+      "label": "Recognise Text…"
+    },
+    {
       "name": "reveal",
       "label": "Show in Casier"
     },
