@@ -26,6 +26,9 @@
   stronger, line numbers of both versions; a click shows the page side by side. *Side by side*: a page of each at the same
   scale. Diff and rendering off the interface thread (crate `similar`). `ctl action compare FILE` and `ctl compare MODE
   [PAGE]` drive it.
+- Blur, Pixelate and Crop on a picture show the area while it is dragged, on any picture: a dark line under a white dashed
+  one, the area lightened (blur, pixelate) or everything outside it darkened (crop). It was a thin white dashed line, unseen on
+  light pictures.
 - The work folders of windows that stopped (Reduce File Size, Recognise Text, Compare) are removed at the next start.
 - *Reduce File Size…* (File menu): a copy of a PDF or picture under a size in MB, computed away from the window and its size
   shown before saving. PDF: lossless clean-up first, then pictures down a ladder of dots per inch and JPEG quality, fonts subset

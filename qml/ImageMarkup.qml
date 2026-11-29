@@ -34,6 +34,11 @@ Item {
     Connections {
         target: m.host
         function onTextRequested(page, x, y) { if (true) m.clickText(Qt.point(x, y)); }
+        function onMarkHeld(pts) {
+            m.pts = pts;
+            m.drawing = pts.length > 1;
+            canvas.requestPaint();
+        }
     }
 
     // Text tool: typed in place, in the font and weight the markup is drawn with
@@ -66,13 +71,34 @@ Item {
             for (const q of p)
                 c.lineTo(q.x * z, q.y * z);
             c.stroke();
-        } else if (k.kind === "rect" || k.kind === "crop" || k.kind === "blur" || k.kind === "pixelate") {
-            if (k.kind !== "rect") {
-                c.lineWidth = 1;
-                c.setLineDash([4, 4]);
-                c.strokeStyle = "#ffffff";
-            }
+        } else if (k.kind === "rect") {
             c.rect(Math.min(a.x, b.x) * z, Math.min(a.y, b.y) * z, Math.abs(b.x - a.x) * z, Math.abs(b.y - a.y) * z);
+            c.stroke();
+        } else if (k.kind === "crop" || k.kind === "blur" || k.kind === "pixelate") {
+            // The area the tool will change, seen on any picture: for a crop everything outside it darkened, for blur and
+            // pixelate the area tinted; then a dark line under a white dashed one
+            const x = Math.min(a.x, b.x) * z, y = Math.min(a.y, b.y) * z, w = Math.abs(b.x - a.x) * z, h = Math.abs(b.y - a.y) * z;
+            if (k.kind === "crop") {
+                // One path, the area a hole in it (four rectangles side by side would leave seams)
+                c.fillStyle = "rgba(0, 0, 0, 0.45)";
+                c.fillRule = Qt.OddEvenFill;
+                c.beginPath();
+                c.rect(0, 0, canvas.width, canvas.height);
+                c.rect(x, y, w, h);
+                c.fill();
+                c.fillRule = Qt.WindingFill;
+            } else {
+                c.fillStyle = "rgba(255, 255, 255, 0.18)";
+                c.fillRect(x, y, w, h);
+            }
+            c.beginPath();
+            c.rect(x, y, w, h);
+            c.lineWidth = 3;
+            c.strokeStyle = "rgba(0, 0, 0, 0.75)";
+            c.stroke();
+            c.lineWidth = 1.5;
+            c.strokeStyle = "#ffffff";
+            c.setLineDash([4, 3]);
             c.stroke();
             c.setLineDash([]);
         } else if (k.kind === "ellipse") {

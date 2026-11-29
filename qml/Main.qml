@@ -527,6 +527,13 @@ ApplicationWindow {
             m.tool === "type" ? textEditor.type(m.text || "") : textEditor.commit();
             return { ok: true };
         }
+        if (view.image && m.hold !== undefined) {
+            // A drag of the tool held before its release (tests of what is drawn while dragging): hold false lets it go
+            markupOn = true;
+            markupTool = m.tool;
+            markHeld(m.hold ? pts : []);
+            return { ok: true };
+        }
         if (view.image) {
             if (["blur", "pixelate", "crop"].includes(m.tool))
                 imageRegion(m.tool, [pts[0].x, pts[0].y, pts[1].x - pts[0].x, pts[1].y - pts[0].y]);
@@ -806,6 +813,8 @@ ApplicationWindow {
     onTextAlignChanged: Fili.setUiState("text_align", String(textAlign))
     readonly property string pdfFamily: (pdfFonts.find(f => f.value === pdfFont) || pdfFonts[0]).family
     signal textRequested(int page, real x, real y)
+    // A drag shown without the mouse (ctl mark with hold, tests): the points in pixels of the picture, [] to end it
+    signal markHeld(var pts)
     onMarkupToolChanged: if (textEditor) textEditor.commit()
     onMarkupOnChanged: if (textEditor) textEditor.commit()
     // The text being typed is laid down before anything that leaves it: another tab, a save, closing
