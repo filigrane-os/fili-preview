@@ -27,6 +27,8 @@ fn main() {
                 "qml/ImageMarkup.qml",
                 "qml/TextPlacer.qml",
                 "qml/CompareView.qml",
+                "qml/TableDocView.qml",
+                "qml/FontView.qml",
             ])
             .depend("Fili.UI")
             .depend("QtQuick")

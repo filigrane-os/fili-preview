@@ -302,5 +302,15 @@
   "%1 places changed": "%1 endroits modifiés",
   "under 0.1 % of the page": "moins de 0,1 % de la page",
   "%1 % of the page": "%1 % de la page",
-  "Changed place": "Endroit modifié"
+  "Changed place": "Endroit modifié",
+  "%1 faces in the file": "%1 styles dans le fichier",
+  "%1 glyphs": "%1 glyphes",
+  "Copyright": "Droits",
+  "Designer": "Créateur",
+  "Full name": "Nom complet",
+  "Not a font Épreuve can read": "Pas une police qu’Épreuve sait lire",
+  "The first %1 rows of %2 are shown": "Les %1 premières lignes sur %2 sont affichées",
+  "The quick brown fox jumps over the lazy dog": "Portez ce vieux whisky au juge blond qui fume",
+  "Type a sentence to try the font": "Tapez une phrase pour essayer la police",
+  "monospaced": "chasse fixe"
 }

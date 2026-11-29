@@ -14,6 +14,7 @@ pictures (PNG, JPEG, animated GIF and WebP, TIFF, AVIF, HEIC, JPEG XL, SVG…), 
 - **Live reload**: a file rewritten on disk (a LaTeX build, a scan, a script) reloads in place, page and zoom kept.
 - **Inspector** (Ctrl+I): what a file says about whoever made it (GPS position of a photo, author, camera serial number,
   software), and *Export without Metadata*.
+- **Tables and fonts**: a CSV or TSV file as a sortable table, a font file (TTF, OTF, TTC) as a specimen with its licence.
 - **Compare With…** (File menu): two versions of a PDF or a picture: the words replaced, removed or added with their pages,
   an overlay where what only the old version has is red, what only the new one has is green and every changed place is
   framed, or both pages side by side.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- CSV and TSV files as a table: the separator guessed (comma, semicolon, tab, bar), quoted cells with separators and line
+  breaks, the header row found, numbers to the right; a click on a column title sorts by it, rows are picked with the mouse
+  (Ctrl, Shift) and copied as tab-separated text, Find goes from row to row. The first 20,000 rows are shown.
+- Font files (TTF, OTF, TTC) as a specimen: the family and style, a sentence of yours at six sizes, the alphabet, figures and
+  signs, and what the file says (version, designer, copyright, licence, glyph count; crate `ttf-parser`).
 - *Compare With…* (File menu): two versions of a PDF or a picture, the current tab against another tab or a file (the
   older file is the old version). *Changes*: every word replaced, removed or added over the whole text, with its pages; a click
   shows it. *Overlay*: a page of each at the same scale, the shared ink faded, ink only in the old version red, only in the new

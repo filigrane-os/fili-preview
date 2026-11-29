@@ -2317,7 +2317,7 @@ ApplicationWindow {
             id: openDialog
             title: Fili.tr("Open")
             fileMode: FileDialog.OpenFiles
-            nameFilters: [Fili.tr("Documents and pictures") + " (*.pdf *.epub *.cbz *.xps *.fb2 *.png *.jpg *.jpeg *.gif *.webp *.avif *.heic *.jxl *.svg *.tif *.tiff *.bmp *.txt *.md)", Fili.tr("All files") + " (*)"]
+            nameFilters: [Fili.tr("Documents and pictures") + " (*.pdf *.epub *.cbz *.xps *.fb2 *.png *.jpg *.jpeg *.gif *.webp *.avif *.heic *.jxl *.svg *.tif *.tiff *.bmp *.txt *.md *.csv *.tsv *.ttf *.otf *.ttc)", Fili.tr("All files") + " (*)"]
             onAccepted: {
                 for (const u of selectedFiles)
                     win.openFile(decodeURIComponent(String(u).replace(/^file:\/\//, "")), false);

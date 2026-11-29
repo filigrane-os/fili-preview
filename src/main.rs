@@ -14,6 +14,7 @@ mod inspect;
 mod logs;
 mod reduce;
 mod save;
+mod table;
 mod text;
 mod theme;
 mod window;

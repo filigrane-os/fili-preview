@@ -9,6 +9,6 @@ Exec=fili-preview %F
 Icon=fili-preview
 Keywords=pdf;epub;cbz;comics;book;image;picture;photo;viewer;preview;annotate;markup;sign;form;epreuve;lire;livre;bd;image;photo;visionneuse;aperçu;annoter;signer;formulaire;
 Categories=Office;Viewer;Graphics;
-MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;application/x-cbz;application/oxps;application/vnd.ms-xpsdocument;application/x-fictionbook+xml;image/png;image/jpeg;image/gif;image/webp;image/avif;image/heic;image/heif;image/jxl;image/svg+xml;image/tiff;image/bmp;image/x-icon;text/markdown;
+MimeType=application/pdf;application/epub+zip;application/vnd.comicbook+zip;application/x-cbz;application/oxps;application/vnd.ms-xpsdocument;application/x-fictionbook+xml;image/png;image/jpeg;image/gif;image/webp;image/avif;image/heic;image/heif;image/jxl;image/svg+xml;image/tiff;image/bmp;image/x-icon;text/markdown;text/csv;text/tab-separated-values;font/ttf;font/otf;font/collection;application/x-font-ttf;application/vnd.ms-opentype;
 Terminal=false
 StartupWMClass=fili-preview

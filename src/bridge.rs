@@ -2084,7 +2084,9 @@ impl qobject::EpDocument {
                 }
                 QString::from(&out)
             }
-            "text" | "markdown" | "code" => QString::from(&std::fs::read_to_string(self.path.to_string()).unwrap_or_default()),
+            "text" | "markdown" | "code" | "table" => {
+                QString::from(&std::fs::read_to_string(self.path.to_string()).unwrap_or_default())
+            }
             _ => QString::default(),
         }
     }

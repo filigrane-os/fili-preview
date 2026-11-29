@@ -19,6 +19,10 @@ pub enum Kind {
     Markdown,
     /// Source code, highlighted
     Code,
+    /// CSV / TSV, shown as a table
+    Table,
+    /// A font file, shown as a specimen
+    Font,
 }
 
 impl Kind {
@@ -29,6 +33,8 @@ impl Kind {
             Kind::Text => "text",
             Kind::Markdown => "markdown",
             Kind::Code => "code",
+            Kind::Table => "table",
+            Kind::Font => "font",
         }
     }
 }
@@ -39,7 +45,9 @@ const IMAGES: &[&str] = &[
     "ico", "pnm", "pbm", "pgm", "ppm", "qoi", "tga", "psd", "exr", "hdr", "dng", "cr2", "nef", "arw",
 ];
 const MARKDOWN: &[&str] = &["md", "markdown", "mdown", "mkd"];
-const TEXT: &[&str] = &["txt", "text", "log", "csv", "tsv", "nfo", "rst", "org", "adoc"];
+const TEXT: &[&str] = &["txt", "text", "log", "nfo", "rst", "org", "adoc"];
+const TABLES: &[&str] = &["csv", "tsv", "tab"];
+const FONTS: &[&str] = &["ttf", "otf", "ttc", "otc"];
 
 /// The kind of a file from its extension alone (listing a folder: nothing is read)
 pub fn kind_of_name(path: &Path) -> Option<Kind> {
@@ -48,6 +56,10 @@ pub fn kind_of_name(path: &Path) -> Option<Kind> {
         Some(Kind::Paged)
     } else if IMAGES.contains(&ext.as_str()) {
         Some(Kind::Image)
+    } else if TABLES.contains(&ext.as_str()) {
+        Some(Kind::Table)
+    } else if FONTS.contains(&ext.as_str()) {
+        Some(Kind::Font)
     } else if MARKDOWN.contains(&ext.as_str()) {
         Some(Kind::Markdown)
     } else if TEXT.contains(&ext.as_str()) {

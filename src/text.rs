@@ -26,6 +26,11 @@ fn read(path: &Path) -> Result<String, String> {
 }
 
 pub fn load(path: &Path, kind: Kind) -> Result<String, String> {
+    match kind {
+        Kind::Table => return crate::table::load(path),
+        Kind::Font => return crate::table::font(path),
+        _ => {}
+    }
     let text = read(path)?;
     Ok(match kind {
         Kind::Code => highlight(path, &text),

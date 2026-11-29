@@ -27,7 +27,7 @@ Item {
     readonly property string fit: view ? view.fit : ""
     readonly property bool paged: kind === "paged"
     readonly property bool image: kind === "image"
-    readonly property bool textual: kind === "text" || kind === "markdown" || kind === "code"
+    readonly property bool textual: kind === "text" || kind === "markdown" || kind === "code" || kind === "table" || kind === "font"
     // Pages the document had when it was opened: a reload keeps the page shown
     property int pendingPage: -1
     signal linkActivated(string uri)
@@ -37,7 +37,7 @@ Item {
     Loader {
         id: loader
         anchors.fill: parent
-        sourceComponent: tab.paged ? pagedView : tab.image ? imageView : tab.textual ? textView : null
+        sourceComponent: tab.paged ? pagedView : tab.image ? imageView : tab.kind === "table" ? tableView : tab.kind === "font" ? fontView : tab.textual ? textView : null
         onLoaded: {
             tab.applyStartZoom();
             if (tab.pendingPage >= 0) {
@@ -68,6 +68,20 @@ Item {
             doc: tab.doc
             tool: tab.tool === "select" ? "hand" : tab.tool
             overlay: tab.imageOverlay
+            onContextRequested: (x, y) => tab.contextRequested(x, y)
+        }
+    }
+    Component {
+        id: tableView
+        TableDocView {
+            doc: tab.doc
+            onContextRequested: (x, y) => tab.contextRequested(x, y)
+        }
+    }
+    Component {
+        id: fontView
+        FontView {
+            doc: tab.doc
             onContextRequested: (x, y) => tab.contextRequested(x, y)
         }
     }
