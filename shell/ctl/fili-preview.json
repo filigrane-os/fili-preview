@@ -54,7 +54,7 @@
     {
       "verb": "compare",
       "args": "MODE [PAGE]",
-      "summary": "Show the open comparison as changes, overlay or side, at PAGE (tests)",
+      "summary": "Show the open comparison as changes or side, at PAGE (tests)",
       "reads": false
     },
     {

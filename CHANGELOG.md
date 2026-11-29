@@ -23,9 +23,10 @@
 - *Compare With…* (File menu): two versions of a PDF or a picture, the current tab against another tab or a file (the
   older file is the old version). *Changes*: the line diff of the texts, GitHub's way: groups of changed lines under their
   page with three lines of context, each old line (red) right above the new one (green), the words that changed marked
-  stronger, line numbers of both versions; a click shows the page. *Overlay*: a page of each at the same scale, the shared ink faded, ink only in the old version red, only in the new
-  one green, each changed place framed in orange, and how many places changed. *Side by side*. Diff and rendering off the
-  interface thread (crate `similar` for the word diff). `ctl action compare FILE` and `ctl compare MODE [PAGE]` drive it.
+  stronger, line numbers of both versions; a click shows the page side by side. *Side by side*: a page of each at the same
+  scale. Diff and rendering off the interface thread (crate `similar`). `ctl action compare FILE` and `ctl compare MODE
+  [PAGE]` drive it.
+- The work folders of windows that stopped (Reduce File Size, Recognise Text, Compare) are removed at the next start.
 - *Reduce File Size…* (File menu): a copy of a PDF or picture under a size in MB, computed away from the window and its size
   shown before saving. PDF: lossless clean-up first, then pictures down a ladder of dots per inch and JPEG quality, fonts subset
   (MuPDF's image rewriter); picture: JPEG at a falling quality, then smaller (PNG kept for a picture with transparency).

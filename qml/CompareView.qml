@@ -1,7 +1,6 @@
-// Compare two versions (File > Compare With…): a sheet over the window with three modes. Changes: the line diff of the
-// texts, GitHub's way (removed lines on red, added on green, the changed words marked), a click shows the page. Overlay: one
-// page of each at the same scale, the ink both share faded, ink only in the old version red, only in the new one green, each
-// changed place framed. Side by side: the two pages. The older file (by date) is the old version. Left/Right turn both pages,
+// Compare two versions (File > Compare With…): a sheet over the window with two modes. Changes: the line diff of the texts,
+// GitHub's way (removed lines on red, added on green, the changed words marked); a click shows that page side by side. Side by
+// side: one page of each version at the same scale. The older file (by date) is the old version. Left/Right turn both pages,
 // Esc closes. The work runs in Rust off the interface thread (Fili.compareText / comparePage, src/compare.rs).
 import QtQuick
 import Fili.Epreuve
@@ -47,7 +46,7 @@ Rectangle {
         result = null;
         pageOld = 0;
         pageNew = 0;
-        mode = hasText ? "changes" : "overlay";
+        mode = hasText ? "changes" : "side";
         visible = true;
         forceActiveFocus();
         if (hasText) {
@@ -77,7 +76,7 @@ Rectangle {
     function show(change) {
         pageOld = change.page_old;
         pageNew = change.page_new;
-        mode = "overlay";
+        mode = "side";
         render();
     }
     onModeChanged: if (mode !== "changes") render()
@@ -133,8 +132,8 @@ Rectangle {
             anchors { right: closeButton.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
             mode: cmp.mode
             modes: cmp.hasText
-                ? [{ key: "changes", icon: "menu", tip: Fili.tr("Changes") }, { key: "overlay", icon: "layers", tip: Fili.tr("Overlay") }, { key: "side", icon: "layout-right", tip: Fili.tr("Side by Side") }]
-                : [{ key: "overlay", icon: "layers", tip: Fili.tr("Overlay") }, { key: "side", icon: "layout-right", tip: Fili.tr("Side by Side") }]
+                ? [{ key: "changes", icon: "menu", tip: Fili.tr("Changes") }, { key: "side", icon: "layout-right", tip: Fili.tr("Side by Side") }]
+                : [{ key: "side", icon: "layout-right", tip: Fili.tr("Side by Side") }]
             onChose: m => cmp.mode = m
         }
         FiliIconButton {
@@ -161,7 +160,7 @@ Rectangle {
             readonly property int removed: cmp.changes.filter(c => c.new === "").length
             readonly property int added: cmp.changes.filter(c => c.old === "").length
             text: cmp.textBusy ? Fili.tr("Comparing the texts…")
-                : cmp.changes.length === 0 ? Fili.tr("The texts are the same. The pictures may still differ: see Overlay.")
+                : cmp.changes.length === 0 ? Fili.tr("The texts are the same. The pages may still differ: see Side by Side.")
                 : [Fili.tr("%1 changes").replace("%1", cmp.changes.length)].concat(
                     [[cmp.changes.length - removed - added, Fili.tr("%1 replaced")], [removed, Fili.tr("%1 removed")], [added, Fili.tr("%1 added")]]
                         .filter(k => k[0] > 0).map(k => k[1].replace("%1", k[0]))).join(" · ")
@@ -257,21 +256,13 @@ Rectangle {
         FiliScrollBar { flick: list; anchors { top: list.top; bottom: list.bottom; right: list.right } }
     }
 
-    // ---- Overlay and side by side ----------------------------------------------------------------------------------
+    // ---- Side by side ----------------------------------------------------------------------------------------------
     Item {
         id: stage
         anchors { left: parent.left; right: parent.right; top: head.bottom; bottom: foot.top; margins: FiliTheme.margin }
         visible: cmp.mode !== "changes"
         onWidthChanged: resize.restart()
         Timer { id: resize; interval: 300; onTriggered: cmp.render() }
-        Image {
-            anchors.fill: parent
-            visible: cmp.mode === "overlay"
-            fillMode: Image.PreserveAspectFit
-            asynchronous: true
-            cache: false
-            source: cmp.result && cmp.result.ok ? "file://" + cmp.result.overlay : ""
-        }
         Row {
             anchors.fill: parent
             visible: cmp.mode === "side"
@@ -313,7 +304,7 @@ Rectangle {
         }
     }
 
-    // ---- Footer: pages, share changed, legend ----------------------------------------------------------------------
+    // ---- Footer: pages ---------------------------------------------------------------------------------------------
     Rectangle {
         id: foot
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
@@ -333,32 +324,6 @@ Rectangle {
                 font.family: FiliTheme.font
                 font.pixelSize: FiliTheme.sizeSmall
                 color: FiliTheme.textSecondary
-            }
-        }
-        Row {
-            anchors { right: parent.right; rightMargin: FiliTheme.margin; verticalCenter: parent.verticalCenter }
-            spacing: FiliTheme.space3
-            visible: cmp.mode === "overlay"
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: cmp.result !== null && cmp.result.ok
-                text: cmp.result && cmp.result.ok
-                    ? (cmp.result.zones === 0 ? Fili.tr("No visible change") : (cmp.result.zones === 1 ? Fili.tr("1 place changed") : Fili.tr("%1 places changed").replace("%1", cmp.result.zones))
-                        + " · " + (cmp.result.changed < 0.001 ? Fili.tr("under 0.1 % of the page") : Fili.tr("%1 % of the page").replace("%1", (cmp.result.changed * 100).toFixed(1))))
-                    : ""
-                font.family: FiliTheme.font
-                font.pixelSize: FiliTheme.sizeSmall
-                color: FiliTheme.textSecondary
-            }
-            Repeater {
-                model: [["#d73a3a", Fili.tr("Only in the old")], ["#2e9650", Fili.tr("Only in the new")], ["#f09600", Fili.tr("Changed place")]]
-                Row {
-                    required property var modelData
-                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                    spacing: FiliTheme.space1
-                    Rectangle { anchors.verticalCenter: parent.verticalCenter; width: 10; height: 10; radius: 2; color: parent.modelData[0] }
-                    Text { text: parent.modelData[1]; font.family: FiliTheme.font; font.pixelSize: FiliTheme.sizeSmall; color: FiliTheme.textSecondary }
-                }
             }
         }
     }

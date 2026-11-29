@@ -199,8 +199,8 @@ pub mod qobject {
         fn compare_text(self: &Fili, run: i32, old_doc: i32, new_doc: i32);
         #[qsignal]
         fn compared(self: Pin<&mut Fili>, run: i32, json: &QString);
-        // One page of each rendered `width` pixels wide (the same scale for both) and their overlay, answered by
-        // `comparedPage(run, json)`: {ok, error, old, new, overlay (PNG paths), changed (share of pixels, 0..1), pixels, zones}
+        // One page of each rendered `width` pixels wide (the same scale for both), answered by `comparedPage(run, json)`:
+        // {ok, error, old, new (PNG paths), page_old, page_new}
         #[qinvokable]
         #[cxx_name = "comparePage"]
         fn compare_page(
@@ -649,8 +649,23 @@ pub struct FiliRust {
     key_nav: bool,
 }
 
+/// The work folders of windows that are gone (a reduction, a recognition, a comparison not cleaned up by a window that
+/// stopped): removed at startup; each folder is named after the process of its window
+fn clean_stale_work() {
+    for kind in ["reduce", "work", "compare"] {
+        let Ok(read) = std::fs::read_dir(app_state_dir().join(kind)) else { continue };
+        for e in read.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.parse::<u32>().is_ok_and(|pid| !Path::new(&format!("/proc/{pid}")).exists()) {
+                let _ = std::fs::remove_dir_all(e.path());
+            }
+        }
+    }
+}
+
 impl cxx_qt::Initialize for qobject::Fili {
     fn initialize(mut self: Pin<&mut Self>) {
+        std::thread::spawn(clean_stale_work);
         self.as_mut().rust_mut().light = read_light();
         self.as_mut().rust_mut().accent = QString::from(&read_accent());
         // The settings directory (fili-preview.toml, theme.toml written by `fili-theme font|header` or by hand)
@@ -795,7 +810,6 @@ impl qobject::Fili {
                 .and_then(|(old, s)| render(new_doc, &new_path, page_new, u32::MAX - 11, Some(s)).map(|(new, _)| (old, new)));
             std::thread::spawn(move || {
                 let answer = match pair.and_then(|(old, new)| {
-                    let o = crate::compare::overlay((&old.data, old.w as u32, old.h as u32), (&new.data, new.w as u32, new.h as u32));
                     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
                     let name = |what: &str| dir.join(format!("{what}-{page_old}-{page_new}.png"));
                     let save = |p: &Path, data: Vec<u8>, w: i32, h: i32| {
@@ -804,12 +818,11 @@ impl qobject::Fili {
                             .save(p)
                             .map_err(|e| e.to_string())
                     };
-                    let (po, pn, pv) = (name("old"), name("new"), name("overlay"));
+                    let (po, pn) = (name("old"), name("new"));
                     save(&po, old.data, old.w, old.h)?;
                     save(&pn, new.data, new.w, new.h)?;
-                    save(&pv, o.px, o.w as i32, o.h as i32)?;
                     let s = |p: &Path| p.display().to_string();
-                    Ok(json!({ "ok": true, "old": s(&po), "new": s(&pn), "overlay": s(&pv), "changed": o.share, "pixels": o.changed, "zones": o.zones,
+                    Ok(json!({ "ok": true, "old": s(&po), "new": s(&pn),
                         "page_old": page_old, "page_new": page_new }))
                 }) {
                     Ok(j) => j,

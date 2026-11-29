@@ -7,7 +7,7 @@
 - A copy of a PDF or picture under a size (a mail limit): `fili-preview --reduce MB FILE [DEST]` (no window; default DEST
   "FILE (reduced).EXT" next to it, registered with `fili-tx`; exit code 1 when even the smallest copy is bigger, the copy is
   still written). In the window: `ctl action reduce` opens the dialog.
-- Two versions of a document or picture: `ctl action compare FILE` compares the current tab with FILE (changes listed, overlay,
+- Two versions of a document or picture: `ctl action compare FILE` compares the current tab with FILE (the line diff of the texts,
   side by side); "what changed between these two contracts" can also be answered from `ctl text` of each.
 - Sorting photos: `ctl action light-table` on a picture opens the light table of its folder; the user keeps or rejects, and
   only the user moves the rejected ones to the Trash.
