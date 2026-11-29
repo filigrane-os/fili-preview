@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 - The text of a picture can be selected in place (like Live Text): the first drag on the picture, or Select All, has tesseract
   read its words once (cached per file); then a drag over the words selects them (a double click: the line), Ctrl+C copies them
