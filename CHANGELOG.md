@@ -26,6 +26,13 @@
   stronger, line numbers of both versions; a click shows the page side by side. *Side by side*: a page of each at the same
   scale. Diff and rendering off the interface thread (crate `similar`). `ctl action compare FILE` and `ctl compare MODE
   [PAGE]` drive it.
+- Redaction at once: a box drawn with the Redact tool, or the selected words (the Redact tool chosen with words selected, or
+  Redact in their context menu), are removed from the document right away, one step of Undo; no separate Apply step any more
+  (*Apply Redactions* stays for redaction boxes made by another program). Each redaction is checked: the text under the box
+  gone, the text around it still there and in place. MuPDF 1.28 misplaces the text of pages drawn with a leading and `T*`
+  (ReportLab and other generators) when it rewrites them, which made the whole page look empty: such a page is redacted as a
+  picture instead (rendered at 300 dpi, the box burned into its pixels), and the footer says its text can no longer be
+  selected.
 - Blur, Pixelate and Crop on a picture show the area while it is dragged, on any picture: a dark line under a white dashed
   one, the area lightened (blur, pixelate) or everything outside it darkened (crop). It was a thin white dashed line, unseen on
   light pictures.

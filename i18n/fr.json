@@ -129,7 +129,6 @@
   "Next screen": "Écran suivant",
   "Next width": "Largeur suivante",
   "No page to extract": "Aucune page à extraire",
-  "No redaction box: draw them with the Redact tool": "Aucune zone à caviarder : tracez-les avec l’outil Caviarder",
   "No such file: %1": "Fichier introuvable : %1",
   "None yet": "Aucune pour l’instant",
   "Not found": "Introuvable",
@@ -173,8 +172,6 @@
   "Reads, checks and marks up documents and pictures": "Lit, vérifie et annote documents et images",
   "Recent": "Récents",
   "Rectangle": "Rectangle",
-  "Redact (removes what is under the box when applied)": "Caviarder (retire ce qui est sous la zone une fois appliqué)",
-  "Redacted on %1 pages: what was under the boxes is gone once saved": "Caviardé sur %1 pages : ce qui était sous les zones disparaît à l’enregistrement",
   "Redaction": "Caviardage",
   "Reload": "Recharger",
   "Reloaded": "Rechargé",
@@ -330,5 +327,12 @@
   "Page %1 (old), %2 (new)": "Page %1 (ancienne), %2 (nouvelle)",
   "No text found in this picture": "Aucun texte trouvé dans cette image",
   "Reading the text of the picture…": "Lecture du texte de l’image…",
-  "The texts are the same. The pages may still differ: see Side by Side.": "Les textes sont identiques. Les pages peuvent encore différer : voir Côte à côte."
+  "The texts are the same. The pages may still differ: see Side by Side.": "Les textes sont identiques. Les pages peuvent encore différer : voir Côte à côte.",
+  "No redaction box in this document: draw one with the Redact tool, it is redacted at once": "Aucune zone à caviarder dans ce document : tracez-en une avec l’outil Caviarder, elle est caviardée aussitôt",
+  "Only a PDF can be redacted": "Seul un PDF peut être caviardé",
+  "Redact": "Caviarder",
+  "Redact: what is under the box is removed at once": "Caviarder : ce qui est sous la zone est retiré aussitôt",
+  "Redacted on %1 pages: removed from the document (Ctrl+Z to undo)": "Caviardé sur %1 pages : retiré du document (Ctrl+Z pour annuler)",
+  "Redacted. The page had to become a picture to be sure nothing stays under the box: its text can no longer be selected (Ctrl+Z to undo)": "Caviardé. La page a dû devenir une image pour que rien ne reste sous la zone : son texte n’est plus sélectionnable (Ctrl+Z pour annuler)",
+  "Redacted: removed from the document, not just covered (Ctrl+Z to undo)": "Caviardé : retiré du document, pas seulement masqué (Ctrl+Z pour annuler)"
 }

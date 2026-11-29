@@ -815,7 +815,13 @@ ApplicationWindow {
     signal textRequested(int page, real x, real y)
     // A drag shown without the mouse (ctl mark with hold, tests): the points in pixels of the picture, [] to end it
     signal markHeld(var pts)
-    onMarkupToolChanged: if (textEditor) textEditor.commit()
+    onMarkupToolChanged: {
+        if (textEditor)
+            textEditor.commit();
+        // Redact chosen with words selected: they are redacted at once
+        if (markupTool === "redact" && doc && doc.pdf && doc.editable && doc.selectedText !== "")
+            markSelection();
+    }
     onMarkupOnChanged: if (textEditor) textEditor.commit()
     // The text being typed is laid down before anything that leaves it: another tab, a save, closing
     function finishTyping() {
@@ -857,7 +863,19 @@ ApplicationWindow {
     }
     // Kinds of annotation of src/bridge.rs (annotate)
     readonly property var annotKinds: ({ highlight: 0, underline: 1, strike: 2, pen: 3, rect: 4, ellipse: 5, line: 6, text: 7, note: 8, redact: 9, arrow: 10 })
+    // What a redaction did, in the footer
+    function redacted(json) {
+        const r = JSON.parse(json);
+        if (r.error !== "")
+            notify(r.error, true);
+        else if (r.ok)
+            notify(r.pictures > 0 ? Fili.tr("Redacted. The page had to become a picture to be sure nothing stays under the box: its text can no longer be selected (Ctrl+Z to undo)") : Fili.tr("Redacted: removed from the document, not just covered (Ctrl+Z to undo)"));
+    }
     function markSelection() {
+        if (markupTool === "redact") {
+            redacted(doc.redactSelection());
+            return;
+        }
         const k = annotKinds[markupTool];
         if (k === undefined || doc.annotateSelection(k, markupColor) === 0)
             return;
@@ -868,6 +886,10 @@ ApplicationWindow {
         const flat = [];
         for (const q of pts)
             flat.push(q.x, q.y);
+        if (tool === "redact") {
+            redacted(doc.redact(page, JSON.stringify(flat)));
+            return;
+        }
         doc.annotate(page, annotKinds[tool], JSON.stringify(flat), markupColor, markupWidth, "", 0, "", 0);
     }
     // Text typed in place on a page of a PDF: a free text annotation of the size it had on screen
@@ -903,7 +925,7 @@ ApplicationWindow {
     }
     function applyRedactions() {
         const n = doc.applyRedactions();
-        notify(n > 0 ? Fili.tr("Redacted on %1 pages: what was under the boxes is gone once saved").replace("%1", n) : Fili.tr("No redaction box: draw them with the Redact tool"), n === 0);
+        notify(n > 0 ? Fili.tr("Redacted on %1 pages: removed from the document (Ctrl+Z to undo)").replace("%1", n) : Fili.tr("No redaction box in this document: draw one with the Redact tool, it is redacted at once"), n === 0);
     }
     // ---- Markup of a picture
     function addImageMark(mark) {
@@ -1908,6 +1930,9 @@ ApplicationWindow {
             const items = [];
             if (doc && (doc.selectedText !== "" || (view.textual && view.view.selectedText !== "")))
                 items.push({ id: "copy", label: Fili.tr("Copy"), hint: "Ctrl+C" });
+            // The selected words of a PDF removed for good
+            if (doc && doc.editable && doc.pdf && doc.selectedText !== "")
+                items.push({ id: "redact-selection", label: Fili.tr("Redact"), danger: true });
             if (view && view.image)
                 items.push({ id: "copy", label: Fili.tr("Copy Picture"), hint: "Ctrl+C" });
             items.push({ id: "select-all", label: Fili.tr("Select All"), hint: "Ctrl+A" });
@@ -1949,6 +1974,8 @@ ApplicationWindow {
                 }
                 else if (id.startsWith("bookmark-page:"))
                     win.toggleBookmark(parseInt(id.split(":")[1]));
+                else if (id === "redact-selection")
+                    win.redacted(win.doc.redactSelection());
                 else if (id.startsWith("copy-page-text:")) {
                     const p = parseInt(id.split(":")[1]);
                     Fili.copyText(win.doc.pageText(p, p));

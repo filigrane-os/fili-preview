@@ -412,10 +412,18 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "forgetReopen"]
         fn forget_reopen(self: Pin<&mut EpDocument>);
-        // Removes for good what is under the redaction boxes (text, pictures, drawings); the number of pages changed
+        // Removes for good what is under the redaction boxes already in the file (text, pictures, drawings); the number of pages
+        // changed
         #[qinvokable]
         #[cxx_name = "applyRedactions"]
         fn apply_redactions(self: Pin<&mut EpDocument>) -> i32;
+        // Redacts at once, one step of Undo: boxes of a page (JSON [x0, y0, x1, y1, ...] in points), or the selected text.
+        // JSON {ok, pictures (pages that had to become pictures), error}; see Mu::redact
+        #[qinvokable]
+        fn redact(self: Pin<&mut EpDocument>, page: i32, points: &QString) -> QString;
+        #[qinvokable]
+        #[cxx_name = "redactSelection"]
+        fn redact_selection(self: Pin<&mut EpDocument>) -> QString;
         // Form fields of a page, JSON [{index, kind, r, name, value, options}]; a field set (text, choice) or toggled
         #[qinvokable]
         #[cxx_name = "fieldsOn"]
@@ -2119,6 +2127,60 @@ impl qobject::EpDocument {
         r.is_ok()
     }
 
+    /// Redacts each (page, boxes) at once (see Mu::redact); the answer for the window
+    fn redact_pages(mut self: Pin<&mut Self>, jobs: Vec<(i32, Vec<[f32; 4]>)>) -> QString {
+        if !self.editable {
+            return QString::from(&json!({ "ok": false, "error": i18n::tr("Only a PDF can be redacted") }).to_string());
+        }
+        let id = self.doc_id as u32;
+        let r = engine::call(move |mu| -> Result<(usize, usize), String> {
+            let (mut done, mut pictures) = (0, 0);
+            for (page, rects) in &jobs {
+                match mu.redact(id, *page, rects)? {
+                    Some(true) => {
+                        done += 1;
+                        pictures += 1;
+                    }
+                    Some(false) => done += 1,
+                    None => {}
+                }
+            }
+            Ok((done, pictures))
+        });
+        self.as_mut().edited();
+        self.as_mut().rust_mut().annot_rev += 1;
+        self.as_mut().changed();
+        QString::from(
+            &match r {
+                Ok((done, pictures)) => json!({ "ok": done > 0, "pages": done, "pictures": pictures, "error": "" }),
+                Err(e) => json!({ "ok": false, "pages": 0, "pictures": 0, "error": e }),
+            }
+            .to_string(),
+        )
+    }
+
+    pub fn redact(self: Pin<&mut Self>, page: i32, points: &QString) -> QString {
+        let v: Vec<f32> =
+            serde_json::from_str::<Vec<f64>>(&points.to_string()).unwrap_or_default().into_iter().map(|x| x as f32).collect();
+        // Two corners each, in any order
+        let rects: Vec<[f32; 4]> = v
+            .chunks_exact(4)
+            .map(|c| [c[0].min(c[2]), c[1].min(c[3]), c[0].max(c[2]), c[1].max(c[3])])
+            .filter(|r| r[2] - r[0] > 1.0 && r[3] - r[1] > 1.0)
+            .collect();
+        if rects.is_empty() {
+            return QString::from(&json!({ "ok": false, "pages": 0, "pictures": 0, "error": "" }).to_string());
+        }
+        self.redact_pages(vec![(page, rects)])
+    }
+
+    pub fn redact_selection(mut self: Pin<&mut Self>) -> QString {
+        let jobs: Vec<(i32, Vec<[f32; 4]>)> = self.selection.iter().map(|(p, boxes)| (*p, boxes.clone())).collect();
+        let r = self.as_mut().redact_pages(jobs);
+        self.as_mut().clear_selection();
+        r
+    }
+
     pub fn apply_redactions(mut self: Pin<&mut Self>) -> i32 {
         let n = self.page_count;
         let pages: Vec<i32> = (0..n)
@@ -2130,11 +2192,10 @@ impl qobject::EpDocument {
         if pages.is_empty() {
             return 0;
         }
-        let count = pages.len() as i32;
-        let r = self.as_mut().page_op("Redact", move |mu, id| pages.iter().try_for_each(|p| mu.apply_redactions(id, *p)));
-        self.as_mut().rust_mut().annot_rev += 1;
-        self.as_mut().changed();
-        if r.is_ok() { count } else { 0 }
+        let r: serde_json::Value =
+            serde_json::from_str(&self.as_mut().redact_pages(pages.into_iter().map(|p| (p, Vec::new())).collect()).to_string())
+                .unwrap_or_default();
+        r["pages"].as_i64().unwrap_or(0) as i32
     }
 
     pub fn fields_on(&self, page: i32) -> QString {

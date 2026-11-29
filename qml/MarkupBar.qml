@@ -27,7 +27,7 @@ Rectangle {
         { id: "note", icon: "sticky-note", tip: Fili.tr("Note") },
         { id: "signature", icon: "pencil", tip: Fili.tr("Signature") },
         { sep: true },
-        { id: "redact", icon: "square-dashed", tip: Fili.tr("Redact (removes what is under the box when applied)") }
+        { id: "redact", icon: "square-dashed", tip: Fili.tr("Redact: what is under the box is removed at once") }
     ]
     readonly property var imageTools: [
         { id: "hand", icon: "hand", tip: Fili.tr("Move") },

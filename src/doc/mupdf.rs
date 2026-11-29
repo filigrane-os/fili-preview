@@ -521,6 +521,72 @@ impl Mu {
         self.check(unsafe { ep_annot_delete(self.ctx, d, page, index) })
     }
 
+    /// Redacts page `page`: the boxes `rects` (corners in points, two per box) added to the redaction boxes already there,
+    /// then everything under them removed, as one step of Undo. MuPDF's removal is checked (the text under the boxes gone,
+    /// the text around them still there and in place); when it failed (MuPDF 1.28 misplaces text drawn with TL and T* when it
+    /// rewrites a page), the step is undone and the page is redacted as a picture instead: rendered at 300 dpi with the boxes
+    /// burned into its pixels, nothing left under them. Some(true) when the page became a picture, Some(false) when the text
+    /// was redacted in place, None when there was no box.
+    pub fn redact(&mut self, id: u32, page: i32, rects: &[[f32; 4]]) -> Result<Option<bool>, String> {
+        let mut boxes: Vec<[f32; 4]> = self.annots(id, page)?.iter().filter(|a| a.kind == 12).map(|a| a.rect).collect();
+        boxes.extend_from_slice(rects);
+        if boxes.is_empty() {
+            return Ok(None);
+        }
+        let before = self.chars(id, page).unwrap_or_default();
+        self.edit(id, "Redact", |mu| {
+            for r in rects {
+                mu.add_annot(id, page, 9, r, [0.0, 0.0, 0.0], 1.0, 0.0, "", 0.0, "", 0)?;
+            }
+            mu.apply_redactions(id, page)
+        })?;
+        let after = self.chars(id, page).unwrap_or_default();
+        if redaction_held(&before, &after, &boxes) {
+            return Ok(Some(false));
+        }
+        log::warn!(
+            "redaction of page {page}: MuPDF left text under a box or moved the text around it; the page becomes a picture"
+        );
+        self.undo(id, false)?;
+        self.edit(id, "Redact", |mu| mu.redact_as_picture(id, page, &boxes))?;
+        Ok(Some(true))
+    }
+
+    /// Replaces page `page` by its picture at 300 dpi with `boxes` painted black into the pixels (the same size on paper)
+    fn redact_as_picture(&mut self, id: u32, page: i32, boxes: &[[f32; 4]]) -> Result<(), String> {
+        let b = self.bounds(id, page)?;
+        let scale = 300.0 / 72.0;
+        let px = self.render(id, page, scale, None)?;
+        let (w, h) = (px.w as u32, px.h as u32);
+        let mut img = image::RgbaImage::from_raw(w, h, px.data).ok_or("bad rendering")?;
+        for r in boxes {
+            let to = |v: f32, o: f32, max: u32| (((v - o) * scale).round().max(0.0) as u32).min(max);
+            let (x0, y0, x1, y1) = (to(r[0], b[0], w), to(r[1], b[1], h), to(r[2], b[0], w), to(r[3], b[1], h));
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    img.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
+                }
+            }
+        }
+        // A JPEG that says 300 dpi: MuPDF opens it as a page of the original size
+        let jpg = std::env::temp_dir().join(format!("epreuve-redact-{}-{page}.jpg", std::process::id()));
+        {
+            let f = std::fs::File::create(&jpg).map_err(|e| e.to_string())?;
+            let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(std::io::BufWriter::new(f), 92);
+            enc.set_pixel_density(image::codecs::jpeg::PixelDensity::dpi(300));
+            image::DynamicImage::ImageRgba8(img).to_rgb8().write_with_encoder(enc).map_err(|e| e.to_string())?;
+        }
+        let tmp = u32::MAX - 20;
+        let r = (|| {
+            self.open(tmp, &jpg.display().to_string())?;
+            self.copy_page(id, page, tmp, 0)?;
+            self.delete_page(id, page + 1)
+        })();
+        self.close(tmp);
+        let _ = std::fs::remove_file(&jpg);
+        r
+    }
+
     pub fn apply_redactions(&mut self, id: u32, page: i32) -> Result<(), String> {
         let d = self.doc(id)?;
         self.check(unsafe { ep_apply_redactions(self.ctx, d, page) })
@@ -580,6 +646,37 @@ impl Mu {
     }
 }
 
+/// Whether a redaction did what it should, from the characters of the page before and after it: the characters under the
+/// boxes (their middle inside one) are gone, and those clear of every box are all still there, in the same order and in the
+/// same place (within 2 points). Characters across the edge of a box may go or stay. Spaces are not counted.
+pub fn redaction_held(before: &[Char], after: &[Char], boxes: &[[f32; 4]]) -> bool {
+    let inside = |c: &Char| {
+        let (x, y) = ((c.rect[0] + c.rect[2]) / 2.0, (c.rect[1] + c.rect[3]) / 2.0);
+        boxes.iter().any(|b| x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])
+    };
+    let touches = |c: &Char| boxes.iter().any(|b| c.rect[0] < b[2] && c.rect[2] > b[0] && c.rect[1] < b[3] && c.rect[3] > b[1]);
+    // What should remain: (character, whether it must)
+    let expected: Vec<(&Char, bool)> =
+        before.iter().filter(|c| !c.c.is_whitespace() && !inside(c)).map(|c| (c, !touches(c))).collect();
+    let near = |a: &Char, b: &Char| (0..4).all(|i| (a.rect[i] - b.rect[i]).abs() <= 2.0);
+    let mut i = 0;
+    for c in after.iter().filter(|c| !c.c.is_whitespace()) {
+        // Skip the optional ones that went
+        loop {
+            let Some((e, must)) = expected.get(i) else { return false };
+            if e.c == c.c && near(e, c) {
+                i += 1;
+                break;
+            }
+            if *must {
+                return false;
+            }
+            i += 1;
+        }
+    }
+    expected[i..].iter().all(|(_, must)| !must)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -633,6 +730,82 @@ mod tests {
         mu.undo(1, false).unwrap();
         assert_eq!(mu.journal_pos(1), p0);
         std::fs::remove_file(png).unwrap();
+    }
+
+    /// A one-page PDF of Helvetica text drawn by `body` (its content stream)
+    fn text_pdf(path: &std::path::Path, body: &str) {
+        let objs = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Kids [4 0 R] /Count 1 >>".to_string(),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>"
+                .to_string(),
+            format!("<< /Length {} >>\nstream\n{body}\nendstream", body.len()),
+        ];
+        let mut pdf = String::from("%PDF-1.4\n");
+        let mut offs = Vec::new();
+        for (i, o) in objs.iter().enumerate() {
+            offs.push(pdf.len());
+            pdf.push_str(&format!("{} 0 obj\n{o}\nendobj\n", i + 1));
+        }
+        let x = pdf.len();
+        pdf.push_str(&format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1));
+        for o in offs {
+            pdf.push_str(&format!("{o:010} 00000 n \n"));
+        }
+        pdf.push_str(&format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n", objs.len() + 1));
+        std::fs::write(path, pdf).unwrap();
+    }
+
+    /// Redacts "900" in a PDF whose text is drawn by `body`; whether the page became a picture, and the text after
+    fn redact_900(body: &str) -> (bool, String) {
+        let dir = std::env::temp_dir().join(format!("epreuve-redact-t-{}-{}", std::process::id(), body.len()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("lease.pdf");
+        text_pdf(&src, body);
+        let mut mu = Mu::new().unwrap();
+        mu.open(1, &src.display().to_string()).unwrap();
+        let text = |mu: &Mu, id| mu.chars(id, 0).unwrap().iter().map(|c| c.c).collect::<String>();
+        let before = text(&mu, 1);
+        let chars = mu.chars(1, 0).unwrap();
+        let at = before.find("900").unwrap();
+        let (a, b) = (chars[at].rect, chars[at + 2].rect);
+        let picture = mu.redact(1, 0, &[[a[0] + 0.5, a[1] + 1.0, b[2] - 0.5, b[3] - 1.0]]).unwrap().unwrap();
+        let out = dir.join("out.pdf");
+        mu.save_pdf(1, &out.display().to_string(), false, false).unwrap();
+        mu.open(2, &out.display().to_string()).unwrap();
+        let after = text(&mu, 2);
+        // The page is still drawn (dark pixels besides the box) and its size kept
+        let px = mu.render(2, 0, 1.0, None).unwrap();
+        assert_eq!((px.w, px.h), (612, 792));
+        let dark = (0..px.h as usize).filter(|y| (0..px.w as usize).any(|x| px.data[(y * px.w as usize + x) * 4] < 100)).count();
+        assert!(dark > 25, "the page is drawn ({dark} dark rows)");
+        std::fs::remove_dir_all(dir).unwrap();
+        (picture, after)
+    }
+
+    /// Text drawn line by line (Td, what most writers do): redacted in place, the rest of the text kept
+    #[test]
+    fn a_redaction_removes_only_what_is_under_it() {
+        let (picture, after) =
+            redact_900("BT /F1 14 Tf 72 682 Td (The rent is 900 euros per month.) Tj 0 -18 Td (Signed in Paris.) Tj ET");
+        assert!(!picture);
+        assert!(!after.contains("900"), "{after}");
+        assert!(
+            after.contains("The rent is") && after.contains("euros per month.") && after.contains("Signed in Paris."),
+            "{after}"
+        );
+    }
+
+    /// Text drawn with a leading and T* / ' (ReportLab and many generators): MuPDF 1.28 sends the lines off the page when it
+    /// rewrites it, so the page is redacted as a picture: nothing under the box, the page still readable
+    #[test]
+    fn a_redaction_mupdf_gets_wrong_becomes_a_picture() {
+        let (picture, after) =
+            redact_900("BT /F1 14 Tf 72 700 Td 18 TL (The rent is 900 euros per month.) ' (Signed in Paris.) ' ET");
+        assert!(picture);
+        assert!(!after.contains("900"), "no text left: {after}");
     }
 
     /// `EPREUVE_BENCH=FILE cargo test --release bench_page_sizes -- --ignored --nocapture`
