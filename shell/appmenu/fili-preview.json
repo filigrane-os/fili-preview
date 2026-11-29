@@ -254,6 +254,45 @@
           "sep": true
         },
         {
+          "label": "Separator",
+          "children": [
+            {
+              "label": "Automatic",
+              "exec": "fili-preview ctl --pid %pid action separator-auto"
+            },
+            {
+              "sep": true
+            },
+            {
+              "label": "Comma",
+              "exec": "fili-preview ctl --pid %pid action separator-comma"
+            },
+            {
+              "label": "Semicolon",
+              "exec": "fili-preview ctl --pid %pid action separator-semicolon"
+            },
+            {
+              "label": "Tab",
+              "exec": "fili-preview ctl --pid %pid action separator-tab"
+            },
+            {
+              "label": "Pipe",
+              "exec": "fili-preview ctl --pid %pid action separator-pipe"
+            },
+            {
+              "label": "Colon",
+              "exec": "fili-preview ctl --pid %pid action separator-colon"
+            },
+            {
+              "label": "Space",
+              "exec": "fili-preview ctl --pid %pid action separator-space"
+            }
+          ]
+        },
+        {
+          "sep": true
+        },
+        {
           "label": "Light Table",
           "exec": "fili-preview ctl --pid %pid action light-table",
           "keys": "F7"

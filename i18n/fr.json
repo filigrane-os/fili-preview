@@ -334,5 +334,13 @@
   "Redact: what is under the box is removed at once": "Caviarder : ce qui est sous la zone est retiré aussitôt",
   "Redacted on %1 pages: removed from the document (Ctrl+Z to undo)": "Caviardé sur %1 pages : retiré du document (Ctrl+Z pour annuler)",
   "Redacted. The page had to become a picture to be sure nothing stays under the box: its text can no longer be selected (Ctrl+Z to undo)": "Caviardé. La page a dû devenir une image pour que rien ne reste sous la zone : son texte n’est plus sélectionnable (Ctrl+Z pour annuler)",
-  "Redacted: removed from the document, not just covered (Ctrl+Z to undo)": "Caviardé : retiré du document, pas seulement masqué (Ctrl+Z pour annuler)"
+  "Redacted: removed from the document, not just covered (Ctrl+Z to undo)": "Caviardé : retiré du document, pas seulement masqué (Ctrl+Z pour annuler)",
+  "Separator": "Séparateur",
+  "Automatic (%1)": "Automatique (%1)",
+  "Comma": "Virgule",
+  "Semicolon": "Point-virgule",
+  "Tab": "Tabulation",
+  "Pipe": "Barre verticale",
+  "Colon": "Deux-points",
+  "Space": "Espace"
 }

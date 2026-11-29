@@ -9,6 +9,8 @@
   still written). In the window: `ctl action reduce` opens the dialog.
 - Two versions of a document or picture: `ctl action compare FILE` compares the current tab with FILE (the line diff of the texts,
   side by side); "what changed between these two contracts" can also be answered from `ctl text` of each.
+- A CSV shown in wrong columns: `ctl action separator-semicolon` (also `-comma`, `-tab`, `-pipe`, `-colon`, `-space`, and
+  `-auto` to guess again) reads it with that separator; the file is not changed.
 - Sorting photos: `ctl action light-table` on a picture opens the light table of its folder; the user keeps or rejects, and
   only the user moves the rejected ones to the Trash.
 - A scan without text: `ctl action ocr fra+eng` starts Recognise Text (the user saves the copy); after it, `ctl text` of the

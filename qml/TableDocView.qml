@@ -1,4 +1,4 @@
-// A CSV / TSV file as a table (src/table.rs reads it: separator guessed, quoted cells). Read only: a click on a column title
+// A CSV / TSV file as a table (src/table.rs reads it: separator chosen (View > Separator) or guessed, quoted cells). Read only: a click on a column title
 // sorts by it (again: the other way), a click on a row selects it, Ctrl+C copies the selected rows as tab-separated text (what a
 // spreadsheet pastes), Ctrl+A selects them all; Find goes from row to row. Ctrl+wheel changes the size of the text.
 import QtQuick

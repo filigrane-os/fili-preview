@@ -281,6 +281,10 @@ pub mod qobject {
         fn open(self: Pin<&mut EpDocument>, path: &QString) -> bool;
         #[qinvokable]
         fn reload(self: Pin<&mut EpDocument>) -> bool;
+        // Reads a table again with this separator (comma, semicolon, tab, pipe, colon, space; "auto": guessed)
+        #[qinvokable]
+        #[cxx_name = "setSeparator"]
+        fn set_separator(self: Pin<&mut EpDocument>, name: &QString) -> bool;
         #[qinvokable]
         fn close(self: Pin<&mut EpDocument>);
         #[qinvokable]
@@ -1152,6 +1156,8 @@ pub struct EpDocumentRust {
     // The text block being typed again: where it was, what it was, and the place of the undo journal right after it was taken
     // off (anything edited since, and the block goes back the ordinary way)
     reopened: Option<Reopened>,
+    // Separator of a table chosen in the menu (None: guessed); kept when the file is read again
+    table_sep: Option<char>,
 }
 
 struct Reopened {
@@ -1235,6 +1241,11 @@ impl qobject::EpDocument {
                 me.img_at = 0;
                 Ok(())
             }
+            Some(Kind::Table) => crate::table::load(Path::new(&path), self.table_sep).map(|t| {
+                let mut me = self.as_mut().rust_mut();
+                me.text = QString::from(&t);
+                me.page_count = 1;
+            }),
             Some(k) => crate::text::load(Path::new(&path), k).map(|t| {
                 let mut me = self.as_mut().rust_mut();
                 me.text = QString::from(&t);
@@ -1341,6 +1352,16 @@ impl qobject::EpDocument {
             }
             true
         });
+    }
+
+    pub fn set_separator(mut self: Pin<&mut Self>, name: &QString) -> bool {
+        if self.kind.to_string() != "table" {
+            return false;
+        }
+        self.as_mut().rust_mut().table_sep = crate::table::separator(&name.to_string());
+        let ok = self.as_mut().load();
+        self.as_mut().changed();
+        ok
     }
 
     pub fn reload(mut self: Pin<&mut Self>) -> bool {

@@ -31,6 +31,7 @@ ApplicationWindow {
     readonly property var doc: tab ? tab.doc : null
     readonly property var view: tab ? tab.view : null
     readonly property bool paged: view !== null && view.paged
+    readonly property bool isTable: doc !== null && doc.kind === "table"
     readonly property bool hasPages: paged && doc.pageCount > 0 && !doc.locked
     property int tabsRev: 0
     readonly property var tabModel: { tabsRev; return tabs.map(t => ({ label: (isDirty(t) ? "• " : "") + t.doc.title })); }
@@ -342,6 +343,13 @@ ApplicationWindow {
         "layout-continuous": { on: () => win.paged, run: () => win.layout = "continuous" },
         "layout-two": { on: () => win.paged, run: () => win.layout = "two" },
         "layout-single": { on: () => win.paged, run: () => win.layout = "single" },
+        "separator-auto": { on: () => win.isTable, run: () => win.doc.setSeparator("auto") },
+        "separator-comma": { on: () => win.isTable, run: () => win.doc.setSeparator("comma") },
+        "separator-semicolon": { on: () => win.isTable, run: () => win.doc.setSeparator("semicolon") },
+        "separator-tab": { on: () => win.isTable, run: () => win.doc.setSeparator("tab") },
+        "separator-pipe": { on: () => win.isTable, run: () => win.doc.setSeparator("pipe") },
+        "separator-colon": { on: () => win.isTable, run: () => win.doc.setSeparator("colon") },
+        "separator-space": { on: () => win.isTable, run: () => win.doc.setSeparator("space") },
         "slideshow": { on: () => win.view !== null && !win.view.textual, run: () => win.setSlideshow(!win.slideshow) },
         "next-page": { on: () => win.hasPages, run: () => win.view.nextPage() },
         "previous-page": { on: () => win.hasPages, run: () => win.view.prevPage() },
@@ -1926,6 +1934,15 @@ ApplicationWindow {
                 { id: "zoom:200", label: "200 %" }, { id: "zoom:400", label: "400 %" }
             ];
         }
+        // The separators of a table, the one in use checked; Automatic says which one it found
+        function separatorMenu() {
+            const t = view && view.view && view.view.table ? view.view.table : { sep: "comma", auto: true };
+            const names = { comma: Fili.tr("Comma"), semicolon: Fili.tr("Semicolon"), tab: Fili.tr("Tab"), pipe: Fili.tr("Pipe"), colon: Fili.tr("Colon"), space: Fili.tr("Space") };
+            const items = [{ id: "separator-auto", label: Fili.tr("Automatic (%1)").replace("%1", names[t.sep] || t.sep), checked: t.auto !== false }];
+            for (const k of Object.keys(names))
+                items.push({ id: "separator-" + k, label: names[k], checked: t.auto === false && t.sep === k });
+            return items;
+        }
         function contextMenu() {
             const items = [];
             if (doc && (doc.selectedText !== "" || (view.textual && view.view.selectedText !== "")))
@@ -1936,6 +1953,8 @@ ApplicationWindow {
             if (view && view.image)
                 items.push({ id: "copy", label: Fili.tr("Copy Picture"), hint: "Ctrl+C" });
             items.push({ id: "select-all", label: Fili.tr("Select All"), hint: "Ctrl+A" });
+            if (isTable)
+                items.push({ id: "separator-menu", label: Fili.tr("Separator"), children: separatorMenu() });
             items.push({ id: "separator1", separator: true });
             if (hasPages)
                 items.push({ id: "bookmark", label: marks.includes(view.currentPage) ? Fili.tr("Remove Bookmark") : Fili.tr("Bookmark This Page"), hint: "Ctrl+D" });
@@ -2525,6 +2544,14 @@ ApplicationWindow {
             onAccepted: {
                 const path = decodeURIComponent(String(selectedFile).replace(/^file:\/\//, ""));
                 const k = win.exportKind;
+                if (k === "image") {
+                    // The picture with its marks drawn in, written in the format of the chosen name (PNG, JPEG, WebP, TIFF, PDF)
+                    win.composeImage(png => {
+                        const e = win.doc.saveImage(png, path);
+                        win.notify(e === "" ? Fili.tr("Exported: %1").replace("%1", path.split("/").pop()) : e, e !== "");
+                    });
+                    return;
+                }
                 const err = k === "pdf" ? win.doc.exportPdf(path) : k === "clean" ? win.doc.exportClean(path) : k === "reduced" ? win.doc.keepReduced(reduceDialog.result.path, path) : k === "ocr" ? win.doc.keepReduced(ocrDialog.result.path, path) : k === "extract" ? win.doc.extractPages(JSON.stringify(win.targetPages()), path) : win.doc.saveAs(path);
                 const done = k === "save-as" ? Fili.tr("Saved as %1") : Fili.tr("Exported: %1");
                 win.notify(err === "" ? done.replace("%1", path.split("/").pop()) : err, err !== "");

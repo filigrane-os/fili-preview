@@ -218,6 +218,34 @@
       "label": "Single Page"
     },
     {
+      "name": "separator-auto",
+      "label": "Automatic"
+    },
+    {
+      "name": "separator-comma",
+      "label": "Comma"
+    },
+    {
+      "name": "separator-semicolon",
+      "label": "Semicolon"
+    },
+    {
+      "name": "separator-tab",
+      "label": "Tab"
+    },
+    {
+      "name": "separator-pipe",
+      "label": "Pipe"
+    },
+    {
+      "name": "separator-colon",
+      "label": "Colon"
+    },
+    {
+      "name": "separator-space",
+      "label": "Space"
+    },
+    {
       "name": "slideshow",
       "label": "Slideshow",
       "keys": "F5"
