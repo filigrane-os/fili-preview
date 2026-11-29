@@ -292,8 +292,6 @@
   "Side by Side": "Côte à côte",
   "The texts are the same. The pictures may still differ: see Overlay.": "Les textes sont identiques. Les images peuvent encore différer : voir Superposition.",
   "only the first ones are listed": "seuls les premiers sont listés",
-  "p. %1": "p. %1",
-  "p. %1 → %2": "p. %1 → %2",
   "%1 changes": "%1 changements",
   "%1 replaced": "%1 remplacés",
   "%1 removed": "%1 retirés",
@@ -338,5 +336,6 @@
   "The pages without text are read by tesseract; the copy can then be searched, selected and copied. Pages that already have text stay as they are.": "Les pages sans texte sont lues par tesseract ; la copie peut ensuite être cherchée, sélectionnée et copiée. Les pages qui ont déjà du texte restent telles quelles.",
   "installed: %1": "installées : %1",
   "Every page already has text: nothing to recognise.": "Chaque page a déjà du texte : rien à reconnaître.",
-  "Pages read: %1 · already text: %2 · searchable copy: %3": "Pages lues : %1 · déjà du texte : %2 · copie interrogeable : %3"
+  "Pages read: %1 · already text: %2 · searchable copy: %3": "Pages lues : %1 · déjà du texte : %2 · copie interrogeable : %3",
+  "Page %1 (old), %2 (new)": "Page %1 (ancienne), %2 (nouvelle)"
 }

@@ -1,8 +1,8 @@
-// Compare two versions (Tools > Compare With…): a sheet over the window with three modes. Changes: the words removed and added
-// over the whole text, each a row that shows its pages. Overlay: one page of each at the same scale, the ink both share faded,
-// ink only in the old version red, only in the new one green. Side by side: the two pages. The older file (by date) is the old
-// version. Left/Right turn both pages, Esc closes. The work runs in Rust off the interface thread (Fili.compareText /
-// comparePage, src/compare.rs).
+// Compare two versions (File > Compare With…): a sheet over the window with three modes. Changes: the line diff of the
+// texts, GitHub's way (removed lines on red, added on green, the changed words marked), a click shows the page. Overlay: one
+// page of each at the same scale, the ink both share faded, ink only in the old version red, only in the new one green, each
+// changed place framed. Side by side: the two pages. The older file (by date) is the old version. Left/Right turn both pages,
+// Esc closes. The work runs in Rust off the interface thread (Fili.compareText / comparePage, src/compare.rs).
 import QtQuick
 import Fili.Epreuve
 import Fili.UI
@@ -22,6 +22,7 @@ Rectangle {
     property int pageNew: 0
     // Answers of the Rust side, and the runs they are for
     property var changes: []
+    property var rows: []
     property bool truncated: false
     property bool textBusy: false
     property var result: null
@@ -41,6 +42,7 @@ Rectangle {
         oldDoc = ma <= mb ? a : b;
         newDoc = ma <= mb ? b : a;
         changes = [];
+        rows = [];
         truncated = false;
         result = null;
         pageOld = 0;
@@ -87,6 +89,7 @@ Rectangle {
                 return;
             const r = JSON.parse(json);
             cmp.changes = r.changes;
+            cmp.rows = r.rows || [];
             cmp.truncated = r.truncated;
             cmp.textBusy = false;
         }
@@ -164,64 +167,90 @@ Rectangle {
                         .filter(k => k[0] > 0).map(k => k[1].replace("%1", k[0]))).join(" · ")
                     + (cmp.truncated ? " · " + Fili.tr("only the first ones are listed") : "")
         }
+        // The line diff, GitHub's way: each group under its page, lines both versions share in plain, removed lines on red,
+        // added lines on green, and inside a changed line the words that changed marked stronger. A click shows the page.
         ListView {
             id: list
             anchors { left: parent.left; right: parent.right; top: summary.bottom; bottom: parent.bottom; topMargin: FiliTheme.space2 }
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: cmp.changes
+            model: cmp.rows
             KineticScroll {}
             delegate: Item {
                 id: row
                 required property var modelData
+                required property int index
+                readonly property string k: modelData.k
+                readonly property real gutter: 40
                 width: list.width
-                height: Math.max(36, label.implicitHeight + 2 * FiliTheme.space2)
+                height: k === "p" ? 36 : Math.max(24, line.implicitHeight + 6)
+                // Page heading
                 Rectangle {
-                    anchors { fill: parent; leftMargin: FiliTheme.space2; rightMargin: FiliTheme.space2 }
-                    radius: FiliTheme.radiusControl
-                    color: rowArea.containsMouse ? FiliTheme.hoverFill : "transparent"
+                    visible: row.k === "p"
+                    anchors { fill: parent; topMargin: row.index > 0 ? FiliTheme.space2 : 0 }
+                    color: FiliTheme.alpha(FiliTheme.accentColor, 0.10)
+                    Text {
+                        anchors { left: parent.left; leftMargin: FiliTheme.margin; verticalCenter: parent.verticalCenter }
+                        text: row.k !== "p" ? "" : row.modelData.old === row.modelData.new
+                            ? Fili.tr("Page %1").replace("%1", row.modelData.old + 1)
+                            : Fili.tr("Page %1 (old), %2 (new)").replace("%1", row.modelData.old + 1).replace("%2", row.modelData.new + 1)
+                        font.family: FiliTheme.font
+                        font.pixelSize: FiliTheme.sizeSmall
+                        font.weight: FiliTheme.weightAccent
+                        color: FiliTheme.textSecondary
+                    }
                 }
+                // A line: its background by its kind, the line numbers of each version, the sign, the text
                 Rectangle {
-                    id: stripe
-                    x: FiliTheme.margin
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 3
-                    height: parent.height - 2 * FiliTheme.space2
-                    radius: 1
-                    color: row.modelData.old === "" ? "#2e9650" : row.modelData.new === "" ? "#d73a3a" : FiliTheme.accentColor
-                }
-                // The old words struck out in red, then the new ones in green
-                Text {
-                    id: label
-                    anchors { left: stripe.right; leftMargin: FiliTheme.space3; right: where.left; rightMargin: FiliTheme.space3; verticalCenter: parent.verticalCenter }
-                    function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
-                    text: (row.modelData.old !== "" ? "<s><font color=\"#d73a3a\">" + esc(row.modelData.old) + "</font></s>" : "")
-                        + (row.modelData.old !== "" && row.modelData.new !== "" ? "  →  " : "")
-                        + (row.modelData.new !== "" ? "<font color=\"#2e9650\">" + esc(row.modelData.new) + "</font>" : "")
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 3
-                    elide: Text.ElideRight
-                    textFormat: Text.StyledText
-                    font.family: FiliTheme.font
-                    font.pixelSize: FiliTheme.size
-                    color: FiliTheme.text
-                }
-                Text {
-                    id: where
-                    anchors { right: parent.right; rightMargin: FiliTheme.margin; verticalCenter: parent.verticalCenter }
-                    text: row.modelData.page_old === row.modelData.page_new
-                        ? Fili.tr("p. %1").replace("%1", row.modelData.page_old + 1)
-                        : Fili.tr("p. %1 → %2").replace("%1", row.modelData.page_old + 1).replace("%2", row.modelData.page_new + 1)
-                    font.family: FiliTheme.font
-                    font.pixelSize: FiliTheme.sizeSmall
-                    color: FiliTheme.textSecondary
+                    visible: row.k !== "p"
+                    anchors.fill: parent
+                    color: row.k === "-" ? FiliTheme.alpha("#d73a3a", 0.13) : row.k === "+" ? FiliTheme.alpha("#2e9650", 0.15) : rowArea.containsMouse ? FiliTheme.hoverFill : "transparent"
+                    Row {
+                        id: numbers
+                        anchors { left: parent.left; leftMargin: FiliTheme.space2; top: parent.top; topMargin: 3 }
+                        Repeater {
+                            model: row.k === "p" ? [] : [row.k === "+" ? "" : row.modelData.o, row.k === "-" ? "" : row.modelData.n]
+                            Text {
+                                required property var modelData
+                                width: row.gutter
+                                horizontalAlignment: Text.AlignRight
+                                rightPadding: FiliTheme.space2
+                                text: modelData
+                                font.family: FiliTheme.mono
+                                font.pixelSize: FiliTheme.sizeSmall
+                                color: FiliTheme.muted
+                            }
+                        }
+                        Text {
+                            width: 18
+                            horizontalAlignment: Text.AlignHCenter
+                            text: row.k === " " ? "" : row.k === "-" ? "−" : "+"
+                            font.family: FiliTheme.mono
+                            font.pixelSize: FiliTheme.sizeSmall
+                            color: row.k === "-" ? "#d73a3a" : "#2e9650"
+                        }
+                    }
+                    Text {
+                        id: line
+                        anchors { left: numbers.right; leftMargin: FiliTheme.space1; right: parent.right; rightMargin: FiliTheme.margin; top: parent.top; topMargin: 3 }
+                        function esc(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+                        // The changed words on a stronger background
+                        readonly property string strong: row.k === "-" ? "rgba(215, 58, 58, 0.42)" : "rgba(46, 150, 80, 0.45)"
+                        text: row.k === "p" ? "" : row.modelData.parts.map(p => p[1] ? "<span style=\"background-color: " + strong + "\">" + esc(p[0]) + "</span>" : esc(p[0])).join("")
+                        textFormat: Text.RichText
+                        wrapMode: Text.Wrap
+                        font.family: FiliTheme.font
+                        font.pixelSize: FiliTheme.size
+                        color: row.k === " " ? FiliTheme.textSecondary : FiliTheme.text
+                    }
                 }
                 MouseArea {
                     id: rowArea
                     anchors.fill: parent
+                    enabled: row.k !== "p"
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: cmp.show(row.modelData)
+                    onClicked: cmp.show({ page_old: row.modelData.po, page_new: row.modelData.pn })
                 }
             }
         }

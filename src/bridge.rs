@@ -192,7 +192,8 @@ pub mod qobject {
 
         // Compare two versions (see src/compare.rs). Each side is a document number (a paged document open in a tab), or 0
         // with the path of a picture. `compareText`: the words removed and added, answered by `compared(run, json)` with
-        // JSON {changes: [{old, new, page_old, page_new}], truncated} (old empty: added; new empty: removed)
+        // JSON {changes: [{old, new, page_old, page_new}], truncated, rows} (old empty: added; new empty: removed; rows: the
+        // line diff, see compare_text)
         #[qinvokable]
         #[cxx_name = "compareText"]
         fn compare_text(self: &Fili, run: i32, old_doc: i32, new_doc: i32);
@@ -717,7 +718,7 @@ impl qobject::Fili {
                 (0..n)
                     .map(|p| {
                         let chars = mu.chars(id as u32, p).unwrap_or_default();
-                        doc::text(&chars, 0, chars.len())
+                        doc::text_lines(&chars)
                     })
                     .collect()
             };
@@ -729,7 +730,17 @@ impl qobject::Fili {
                     .iter()
                     .map(|c| json!({ "old": c.old, "new": c.new, "page_old": c.page_old, "page_new": c.page_new }))
                     .collect();
-                let answer = json!({ "changes": list, "truncated": truncated }).to_string();
+                // The line diff, GitHub's way: {k: "p", old, new} a page heading, {k: " " | "-" | "+", o, n, po, pn, parts}
+                let rows: Vec<_> = crate::compare::line_diff(&old, &new)
+                    .into_iter()
+                    .map(|r| match r {
+                        crate::compare::Row::Page { old, new } => json!({ "k": "p", "old": old, "new": new }),
+                        crate::compare::Row::Line { sign, old_no, new_no, page_old, page_new, parts } => json!({
+                            "k": sign.to_string(), "o": old_no, "n": new_no, "po": page_old, "pn": page_new,
+                            "parts": parts.iter().map(|(t, e)| json!([t, e])).collect::<Vec<_>>() }),
+                    })
+                    .collect();
+                let answer = json!({ "changes": list, "truncated": truncated, "rows": rows }).to_string();
                 let _ = qt.queue(move |mut f| f.as_mut().compared(run, &QString::from(&answer)));
             });
         });

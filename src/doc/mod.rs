@@ -229,6 +229,20 @@ pub fn text(chars: &[Char], from: usize, to: usize) -> String {
     chars[from.min(chars.len())..to.min(chars.len())].iter().map(|c| c.c).collect::<String>()
 }
 
+/// The text of a page with a line break wherever MuPDF starts a new line (Compare reads it line by line)
+pub fn text_lines(chars: &[Char]) -> String {
+    let mut out = String::with_capacity(chars.len() + 16);
+    let mut line = None;
+    for c in chars {
+        if line.is_some_and(|l| l != c.line) && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        line = Some(c.line);
+        out.push(c.c);
+    }
+    out
+}
+
 /// The character position nearest to a point of the page (between two characters: the index of the one after it), for a
 /// selection that starts or ends there
 pub fn index_at(chars: &[Char], x: f32, y: f32) -> usize {
