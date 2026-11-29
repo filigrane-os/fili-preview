@@ -176,6 +176,15 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "fileInfo"]
         fn file_info(self: &Fili, path: &QString) -> QString;
+        // Light table: the files of the JSON list to the Trash in one fili-tx transaction; "" or the error, and the count in
+        // the JSON answer {ok, count, error}
+        #[qinvokable]
+        #[cxx_name = "trashFiles"]
+        fn trash_files(self: &Fili, paths: &QString) -> QString;
+        // The file a picture is drawn from: a RAW photo's embedded JPEG preview, else the file itself
+        #[qinvokable]
+        #[cxx_name = "previewOf"]
+        fn preview_of(self: &Fili, path: &QString) -> QString;
 
         // Compare two versions (see src/compare.rs). Each side is a document number (a paged document open in a tab), or 0
         // with the path of a picture. `compareText`: the words removed and added, answered by `compared(run, json)` with
@@ -654,6 +663,25 @@ impl cxx_qt::Initialize for qobject::Fili {
 }
 
 impl qobject::Fili {
+    pub fn trash_files(&self, paths: &QString) -> QString {
+        let list: Vec<String> = serde_json::from_str(&paths.to_string()).unwrap_or_default();
+        let answer = match crate::save::trash_all(&list, "Épreuve: light table") {
+            Ok(n) => json!({ "ok": true, "count": n }),
+            Err(e) => json!({ "ok": false, "error": e }),
+        };
+        QString::from(&answer.to_string())
+    }
+
+    pub fn preview_of(&self, path: &QString) -> QString {
+        let p = PathBuf::from(path.to_string());
+        if crate::imageops::is_raw(&p) {
+            if let Some(out) = crate::imageops::raw_preview(&p, &app_state_dir().join("raw")) {
+                return QString::from(&out.display().to_string());
+            }
+        }
+        path.clone()
+    }
+
     pub fn compare_text(&self, run: i32, old_doc: i32, new_doc: i32) {
         let qt = self.qt_thread();
         engine::spawn(Priority::Urgent, move |mu| {
@@ -1129,10 +1157,12 @@ impl qobject::EpDocument {
                 }
             }
             Some(Kind::Image) => {
-                // Qt draws the picture; the document has one page whose size QML reports
+                // Qt draws the picture; the document has one page whose size QML reports. A RAW photo is shown by the JPEG
+                // preview it carries (read only: its pixels are the camera's)
+                let raw = crate::imageops::is_raw(Path::new(&path));
                 let mut me = self.as_mut().rust_mut();
                 me.page_count = 1;
-                me.editable = true;
+                me.editable = !raw;
                 for f in me.img_steps.drain(..) {
                     let _ = std::fs::remove_file(f);
                 }
@@ -1155,6 +1185,11 @@ impl qobject::EpDocument {
             me.can_undo = false;
             me.can_redo = false;
             me.display = me.path.clone();
+            if kind == Some(Kind::Image) && crate::imageops::is_raw(Path::new(&path)) {
+                if let Some(p) = crate::imageops::raw_preview(Path::new(&path), &app_state_dir().join("raw")) {
+                    me.display = QString::from(&p.display().to_string());
+                }
+            }
             me.annot_rev = me.annot_rev.wrapping_add(1);
         }
         ok

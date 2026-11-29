@@ -250,6 +250,11 @@
           "sep": true
         },
         {
+          "label": "Light Table",
+          "exec": "fili-preview ctl --pid %pid action light-table",
+          "keys": "F7"
+        },
+        {
           "label": "Slideshow",
           "exec": "fili-preview ctl --pid %pid action slideshow",
           "keys": "F5"

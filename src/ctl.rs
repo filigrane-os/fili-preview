@@ -101,7 +101,7 @@ pub fn client(args: &[String]) -> Result<String, String> {
         args.drain(..2);
     }
     if args.is_empty() {
-        return Err("usage: fili-preview ctl [--pid PID] action NAME [ARG] | state | actions | open FILE | page N | zoom VALUE | search TEXT | text [FROM [TO]] | compare MODE [PAGE] | mark JSON | size W H | grab FILE".into());
+        return Err("usage: fili-preview ctl [--pid PID] action NAME [ARG] | state | actions | open FILE | page N | zoom VALUE | search TEXT | text [FROM [TO]] | compare MODE [PAGE] | light keep|reject|none|big [N] | mark JSON | size W H | grab FILE".into());
     }
     let pid = match pid {
         Some(p) => p,

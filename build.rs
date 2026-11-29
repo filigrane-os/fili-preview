@@ -29,6 +29,7 @@ fn main() {
                 "qml/CompareView.qml",
                 "qml/TableDocView.qml",
                 "qml/FontView.qml",
+                "qml/LightTable.qml",
             ])
             .depend("Fili.UI")
             .depend("QtQuick")

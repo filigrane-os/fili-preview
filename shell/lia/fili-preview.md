@@ -9,6 +9,8 @@
   still written). In the window: `ctl action reduce` opens the dialog.
 - Two versions of a document or picture: `ctl action compare FILE` compares the current tab with FILE (changes listed, overlay,
   side by side); "what changed between these two contracts" can also be answered from `ctl text` of each.
+- Sorting photos: `ctl action light-table` on a picture opens the light table of its folder; the user keeps or rejects, and
+  only the user moves the rejected ones to the Trash.
 - The context (Mod+Y) gives the file (`location`), the page on screen and the text the user selected (`selection`).
 - Never save, delete pages, export over a file or print on your own: those are decisions of the user. A file changes through
   `fili-tx` (`fili-tx undo` reverts it); a copy goes next to the original, never over it.

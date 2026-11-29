@@ -153,9 +153,143 @@ pub fn apply(img: image::DynamicImage, op: &Op) -> Result<image::DynamicImage, S
     })
 }
 
+// ---- RAW photos ---------------------------------------------------------------------------------------------------
+// A camera's RAW file carries JPEG previews (a small one, often one of the full size): the biggest is shown, without libraw.
+
+const RAW: &[&str] = &[
+    "dng", "cr2", "cr3", "crw", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "raf", "pef", "srw", "x3f", "3fr", "erf", "kdc",
+    "mrw",
+];
+
+pub fn is_raw(path: &Path) -> bool {
+    path.extension().is_some_and(|e| RAW.contains(&e.to_string_lossy().to_lowercase().as_str()))
+}
+
+/// The JPEG starting at `start` (its SOI): width, height and where it ends (after its EOI). The segments are walked by their
+/// lengths (an EXIF thumbnail inside APP1 is skipped whole), the entropy-coded data scanned for a marker that is not stuffing or
+/// a restart.
+fn jpeg_at(d: &[u8], start: usize) -> Option<(u32, u32, usize)> {
+    let mut i = start + 2;
+    let mut size = None;
+    loop {
+        // Fill bytes before a marker
+        while d.get(i) == Some(&0xff) && d.get(i + 1) == Some(&0xff) {
+            i += 1;
+        }
+        if d.get(i) != Some(&0xff) {
+            return None;
+        }
+        let m = *d.get(i + 1)?;
+        if m == 0xd9 {
+            let (w, h) = size?;
+            return Some((w, h, i + 2));
+        }
+        let len = u16::from_be_bytes([*d.get(i + 2)?, *d.get(i + 3)?]) as usize;
+        if len < 2 {
+            return None;
+        }
+        // Start of frame (not DHT C4, JPG C8, DAC CC): its height and width
+        if (0xc0..=0xcf).contains(&m) && ![0xc4, 0xc8, 0xcc].contains(&m) {
+            let h = u16::from_be_bytes([*d.get(i + 5)?, *d.get(i + 6)?]) as u32;
+            let w = u16::from_be_bytes([*d.get(i + 7)?, *d.get(i + 8)?]) as u32;
+            size = Some((w, h));
+        }
+        i += 2 + len;
+        if m == 0xda {
+            // Entropy-coded data up to the next real marker
+            loop {
+                let b = *d.get(i)?;
+                if b == 0xff {
+                    let n = *d.get(i + 1)?;
+                    if n != 0 && !(0xd0..=0xd7).contains(&n) {
+                        break;
+                    }
+                    i += 1;
+                }
+                i += 1;
+            }
+        }
+    }
+}
+
+/// The biggest JPEG inside `data`: its bytes and its size
+pub fn biggest_jpeg(data: &[u8]) -> Option<(&[u8], u32, u32)> {
+    let mut best: Option<(usize, usize, u32, u32)> = None;
+    let mut i = 0;
+    while i + 3 < data.len() {
+        if data[i] == 0xff && data[i + 1] == 0xd8 && data[i + 2] == 0xff {
+            if let Some((w, h, end)) = jpeg_at(data, i) {
+                if best.is_none_or(|b| (w as u64 * h as u64) > (b.2 as u64 * b.3 as u64)) {
+                    best = Some((i, end, w, h));
+                }
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    best.map(|(a, b, w, h)| (&data[a..b], w, h))
+}
+
+/// The preview of a RAW photo as a JPEG file in `cache` (written once per file and version), None when it carries none
+pub fn raw_preview(path: &Path, cache: &Path) -> Option<std::path::PathBuf> {
+    use std::hash::{Hash, Hasher};
+    let meta = std::fs::metadata(path).ok()?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (path, meta.len(), meta.modified().ok()).hash(&mut h);
+    let out = cache.join(format!("{:016x}.jpg", h.finish()));
+    if out.exists() {
+        return Some(out);
+    }
+    let data = std::fs::read(path).ok()?;
+    let (jpeg, w, _) = biggest_jpeg(&data)?;
+    // A preview of less than 320 pixels is a thumbnail, not worth a viewer
+    if w < 320 {
+        return None;
+    }
+    std::fs::create_dir_all(cache).ok()?;
+    std::fs::write(&out, jpeg).ok()?;
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A JPEG of `w` x `h` with an EXIF thumbnail (a smaller JPEG) inside its APP1
+    fn jpeg_with_thumbnail(w: u32, h: u32) -> Vec<u8> {
+        let encode = |w: u32, h: u32| {
+            let mut v = Vec::new();
+            image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb([200, 120, 40])))
+                .write_to(&mut std::io::Cursor::new(&mut v), image::ImageFormat::Jpeg)
+                .unwrap();
+            v
+        };
+        let (big, small) = (encode(w, h), encode(64, 48));
+        let mut app1 = vec![0xff, 0xe1];
+        app1.extend_from_slice(&((small.len() + 2) as u16).to_be_bytes());
+        app1.extend_from_slice(&small);
+        [&big[..2], &app1[..], &big[2..]].concat()
+    }
+
+    #[test]
+    fn the_biggest_jpeg_of_a_raw_file() {
+        // A fake RAW: a header, a small preview, the big one (holding its own thumbnail), then sensor data
+        let small = jpeg_with_thumbnail(160, 120);
+        let big = jpeg_with_thumbnail(1200, 800);
+        let raw = [&b"II*\0 fake raw header"[..], &small, &[0u8; 100], &big, &[0xffu8, 0xd8, 0x12, 0x34, 0x56][..]].concat();
+        let (jpeg, w, h) = biggest_jpeg(&raw).unwrap();
+        assert_eq!((w, h), (1200, 800));
+        assert_eq!(jpeg, &big[..], "the whole preview, its thumbnail inside, nothing after");
+        let dir = std::env::temp_dir().join(format!("epreuve-raw-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("photo.NEF");
+        std::fs::write(&p, &raw).unwrap();
+        assert!(is_raw(&p));
+        let out = raw_preview(&p, &dir.join("cache")).unwrap();
+        assert_eq!(image::image_dimensions(&out).unwrap(), (1200, 800));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn picture() -> image::DynamicImage {
         let mut img = image::RgbaImage::new(40, 20);

@@ -74,6 +74,32 @@ pub fn made(path: &Path) {
     }
 }
 
+/// Moves `paths` to the Trash in one fili-tx transaction (`fili-tx undo` brings them all back), or by `gio trash` without
+/// fili-tx; how many went
+pub fn trash_all(paths: &[String], label: &str) -> Result<usize, String> {
+    if paths.is_empty() {
+        return Ok(0);
+    }
+    if crate::files::program_exists("fili-tx") {
+        fili_tx(&["begin", label])?;
+        let mut n = 0;
+        let mut err = None;
+        for p in paths {
+            match fili_tx(&["trash", p]) {
+                Ok(_) => n += 1,
+                Err(e) => err = Some(e),
+            }
+        }
+        let _ = fili_tx(&["commit"]);
+        return match err {
+            Some(e) if n == 0 => Err(e),
+            _ => Ok(n),
+        };
+    }
+    let out = Command::new("gio").arg("trash").args(paths).stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    if out.status.success() { Ok(paths.len()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
+}
+
 /// Undoes the transaction `id` of a save if it is still the latest one (nothing else changed files since)
 pub fn undo_save(id: &str) -> Result<(), String> {
     if latest_tx(&fili_tx(&["status"])?).as_deref() != Some(id) {

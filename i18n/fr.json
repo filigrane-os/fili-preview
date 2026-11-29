@@ -312,5 +312,18 @@
   "The first %1 rows of %2 are shown": "Les %1 premières lignes sur %2 sont affichées",
   "The quick brown fox jumps over the lazy dog": "Portez ce vieux whisky au juge blond qui fume",
   "Type a sentence to try the font": "Tapez une phrase pour essayer la police",
-  "monospaced": "chasse fixe"
+  "monospaced": "chasse fixe",
+  "%1 pictures moved to the Trash (fili-tx undo brings them back)": "%1 images mises à la corbeille (fili-tx undo les ramène)",
+  "%1 pictures · %2 kept · %3 rejected": "%1 images · %2 gardées · %3 rejetées",
+  "%1 rejected pictures go to the Trash. fili-tx undo brings them back.": "Les %1 images rejetées vont à la corbeille. fili-tx undo les ramène.",
+  "Kept": "Gardées",
+  "Light Table": "Table lumineuse",
+  "Move Rejected to Trash": "Mettre les rejetées à la corbeille",
+  "Move Rejected to Trash…": "Mettre les rejetées à la corbeille…",
+  "Move to Trash": "Mettre à la corbeille",
+  "No picture here": "Aucune image ici",
+  "No pictures in this folder": "Aucune image dans ce dossier",
+  "Not sorted yet": "Pas encore triées",
+  "P keep · X reject · U clear · Space enlarge · Return open": "P garder · X rejeter · U effacer · Espace agrandir · Entrée ouvrir",
+  "Rejected": "Rejetées"
 }

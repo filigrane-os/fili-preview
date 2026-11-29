@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- *Light Table* (View menu, F7): the pictures of a folder in a grid, sorted from the keyboard: P keeps, X rejects, U clears,
+  Space shows the picture big, Return opens it; filters for kept, rejected and not sorted yet. The marks stay per folder; *Move
+  Rejected to Trash…* sends the rejected ones to the Trash in one fili-tx transaction (`fili-tx undo` brings them back).
+- RAW photos (DNG, CR2, CR3, NEF, ARW, ORF, RW2, RAF, PEF...) shown by the biggest JPEG preview they carry, without libraw;
+  read only.
 - CSV and TSV files as a table: the separator guessed (comma, semicolon, tab, bar), quoted cells with separators and line
   breaks, the header row found, numbers to the right; a click on a column title sorts by it, rows are picked with the mouse
   (Ctrl, Shift) and copied as tab-separated text, Find goes from row to row. The first 20,000 rows are shown.

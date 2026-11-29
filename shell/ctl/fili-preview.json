@@ -58,6 +58,12 @@
       "reads": false
     },
     {
+      "verb": "light",
+      "args": "keep|reject|none|big [N]",
+      "summary": "Mark picture N (1-based; default the current one) of the open light table, or show it big (tests)",
+      "reads": false
+    },
+    {
       "verb": "mark",
       "args": "JSON",
       "summary": "Do what a Markup tool does with the mouse: {tool, page, pts: [[x, y], ...], text} (tests)",
@@ -125,6 +131,11 @@
     {
       "name": "compare",
       "label": "Compare With…"
+    },
+    {
+      "name": "light-table",
+      "label": "Light Table",
+      "keys": "F7"
     },
     {
       "name": "reveal",

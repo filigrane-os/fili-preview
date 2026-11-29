@@ -324,6 +324,7 @@ ApplicationWindow {
         "export-clean": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => win.exportAs("clean") },
         "reduce": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => reduceDialog.ask() },
         "compare": { on: () => win.doc !== null && (win.view.paged || win.view.image), run: () => compareDialog.ask() },
+        "light-table": { on: () => win.view !== null && win.view.image, run: () => lightTable.start(win.doc.path) },
         "reveal": { on: () => win.doc !== null, run: () => Fili.reveal(win.doc.path) },
         "copy": { on: () => win.doc !== null, run: () => win.copy() },
         "select-all": { on: () => win.doc !== null, run: () => win.selectAll() },
@@ -448,6 +449,20 @@ ApplicationWindow {
                 win.width = Math.max(win.minimumWidth, wh[0] || win.width);
                 win.height = Math.max(win.minimumHeight, wh[1] || win.height);
                 answer = { ok: true, width: win.width, height: win.height };
+            } else if (verb === "light") {
+                // The open light table: mark the picture N (1-based; default the current one) keep, reject or none (tests)
+                const a = arg.split(" ");
+                if (!lightTable.visible)
+                    answer = { ok: false, error: "no light table open (action light-table)" };
+                else {
+                    if (a[1])
+                        lightTable.at(parseInt(a[1]) - 1);
+                    if (a[0] === "big")
+                        lightTable.big = !lightTable.big;
+                    else
+                        lightTable.mark(a[0]);
+                    answer = { ok: true, kept: lightTable.kept, rejected: lightTable.rejected };
+                }
             } else if (verb === "compare") {
                 // The open comparison in one mode, at one page (tests): MODE [PAGE]
                 const a = arg.split(" ");
@@ -988,6 +1003,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Backspace"; enabled: !win.typing; onActivated: win.runAction("delete-pages") }
     Shortcut { sequence: "Ctrl+Shift+A"; onActivated: win.runAction("markup") }
     Shortcut { sequence: "Ctrl+Shift+L"; onActivated: win.runAction("debug") }
+    Shortcut { sequence: "F7"; enabled: !lightTable.visible; onActivated: win.runAction("light-table") }
     Shortcut { sequence: "Ctrl+Shift+W"; enabled: win.windowButtons; onActivated: win.runAction("window-actions") }
     Shortcut { sequence: "F1"; onActivated: win.runAction("shortcuts") }
     Shortcut { sequences: ["PgDown", "Space"]; enabled: !win.typing && win.view !== null; onActivated: win.view.scrollScreen(1) }
@@ -2108,6 +2124,13 @@ ApplicationWindow {
                 compareFileDialog.open();
             }
         }
+    }
+    LightTable {
+        id: lightTable
+        parent: frame
+        onClosed: if (win.view) win.view.forceActiveFocus()
+        onOpenRequested: p => win.openFile(p, false)
+        onNotice: (text, error) => win.notify(text, error)
     }
     CompareView {
         id: compareView
