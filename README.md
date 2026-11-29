@@ -61,6 +61,7 @@ Measured on each release (release build, window open and idle, CPU averaged over
 |---|---|---|---|
 | 1.0.0 | 81 MB | 152 MB | 0 % |
 | 1.1.0 | 86 MB | 170 MB | 0 % |
+| 1.1.1 | 108 MB | 184 MB | 0 % |
 
 ## Licence
 

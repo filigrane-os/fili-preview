@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.1
+
+- CSV files with any separator: *View > Separator* (also in the context menu of a table) reads the file again with a comma,
+  semicolon, tab, pipe, colon or space (a run of spaces is one separator), or *Automatic*, which says what it found; the file
+  is not changed and the choice is kept when the file changes on disk. `ctl action separator-NAME` does the same.
+- The guess knows the colon, takes the semicolon over the comma when both fit (decimal commas), and follows the `sep=X`
+  first line spreadsheets write, which is no longer shown as a row.
+- *Export Picture…* works: the picture is written with its marks in the format of the chosen name (PNG, JPEG, WebP, TIFF,
+  PDF); it went to the PDF save and failed.
+
 ## 1.1.0
 
 - The text of a picture can be selected in place (like Live Text): the first drag on the picture, or Select All, has tesseract
