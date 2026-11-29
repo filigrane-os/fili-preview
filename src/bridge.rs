@@ -448,6 +448,14 @@ pub mod qobject {
         fn recognising(self: Pin<&mut EpDocument>, run: i32, page: i32, count: i32);
         #[qsignal]
         fn recognised(self: Pin<&mut EpDocument>, run: i32, json: &QString);
+        // The words of a picture (its text selectable in place), read by tesseract once and cached: `wordsRead(run, json)`,
+        // {ok, error, words: [{t, r: [x0, y0, x1, y1] in pixels of the picture as shown, l: line}]}
+        #[qinvokable]
+        #[cxx_name = "readWords"]
+        fn read_words(self: Pin<&mut EpDocument>, languages: &QString) -> i32;
+        #[qsignal]
+        #[cxx_name = "wordsRead"]
+        fn words_read(self: Pin<&mut EpDocument>, run: i32, json: &QString);
         // Keeps a result of `reduce` or `recognise` at `dest` (a new file, registered with fili-tx); "" or the error
         #[qinvokable]
         #[cxx_name = "keepReduced"]
@@ -1702,6 +1710,22 @@ impl qobject::EpDocument {
                 work(plain);
             });
         }
+        run as i32
+    }
+
+    pub fn read_words(mut self: Pin<&mut Self>, languages: &QString) -> i32 {
+        let run = self.ocr_gen.fetch_add(1, Ordering::Relaxed) + 1;
+        let (src, langs) = (PathBuf::from(self.display.to_string()), languages.to_string());
+        let qt = self.as_mut().qt_thread();
+        std::thread::spawn(move || {
+            let json = match crate::ocr::words(&src, &langs, &app_state_dir().join("ocr-words")) {
+                Ok(words) => {
+                    json!({ "ok": true, "words": words.iter().map(|w| json!({ "t": w.text, "r": w.rect, "l": w.line })).collect::<Vec<_>>() })
+                }
+                Err(e) => json!({ "ok": false, "error": e }),
+            };
+            let _ = qt.queue(move |mut d| d.as_mut().words_read(run as i32, &QString::from(&json.to_string())));
+        });
         run as i32
     }
 

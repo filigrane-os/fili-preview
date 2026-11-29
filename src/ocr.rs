@@ -137,9 +137,107 @@ pub fn recognise(
     Ok(Outcome { path, read, kept })
 }
 
+// ---- The words of a picture (its text selectable in place) -------------------------------------------------------------
+
+/// One word read on a picture: its text, its box in pixels of the picture as shown (after the EXIF orientation), and its line
+#[derive(Debug, Clone, PartialEq)]
+pub struct Word {
+    pub text: String,
+    pub rect: [f32; 4],
+    pub line: i32,
+}
+
+/// The words of tesseract's TSV output (level 5 rows), in reading order; each (block, paragraph, line) is a line
+pub fn parse_tsv(tsv: &str) -> Vec<Word> {
+    let mut lines: Vec<(i64, i64, i64)> = Vec::new();
+    let mut out = Vec::new();
+    for row in tsv.lines().skip(1) {
+        let f: Vec<&str> = row.split('\t').collect();
+        if f.len() < 12 || f[0] != "5" {
+            continue;
+        }
+        let n = |i: usize| f[i].trim().parse::<i64>().unwrap_or(0);
+        let text = f[11..].join("\t").trim().to_string();
+        if text.is_empty() {
+            continue;
+        }
+        let key = (n(2), n(3), n(4));
+        let line = match lines.iter().position(|k| *k == key) {
+            Some(i) => i,
+            None => {
+                lines.push(key);
+                lines.len() - 1
+            }
+        };
+        let (x, y, w, h) = (n(6) as f32, n(7) as f32, n(8) as f32, n(9) as f32);
+        out.push(Word { text, rect: [x, y, x + w, y + h], line: line as i32 });
+    }
+    out
+}
+
+/// The words of the picture `src`, read by tesseract in `langs`, cached in `cache` per file and version (a picture is read
+/// once). A picture turned by its EXIF orientation, or in a format tesseract may not read, is given to it as a PNG upright.
+pub fn words(src: &Path, langs: &str, cache: &Path) -> Result<Vec<Word>, String> {
+    use std::hash::{Hash, Hasher};
+    let tess =
+        program().ok_or_else(|| crate::i18n::tr("Recognising text needs tesseract (package tesseract-ocr)").to_string())?;
+    let meta = std::fs::metadata(src).map_err(|e| e.to_string())?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (src, meta.len(), meta.modified().ok(), langs).hash(&mut h);
+    let _ = std::fs::create_dir_all(cache);
+    let stem = format!("{:016x}", h.finish());
+    let cached = cache.join(format!("{stem}.tsv"));
+    let tsv = match std::fs::read_to_string(&cached) {
+        Ok(t) => t,
+        Err(_) => {
+            let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let plain = ["png", "jpg", "jpeg", "tif", "tiff", "bmp", "pnm", "pgm", "ppm", "pbm"].contains(&ext.as_str());
+            let upright = if plain && crate::imageops::orientation(src) == 1 {
+                None
+            } else {
+                let p = cache.join(format!("{stem}.png"));
+                crate::imageops::load(src)?.save(&p).map_err(|e| e.to_string())?;
+                Some(p)
+            };
+            let out = Command::new(tess)
+                .arg(upright.as_deref().unwrap_or(src))
+                .args(["stdout", "-l", langs, "tsv"])
+                .stdin(Stdio::null())
+                .stderr(Stdio::piped())
+                .output()
+                .map_err(|e| e.to_string())?;
+            if let Some(p) = upright {
+                let _ = std::fs::remove_file(p);
+            }
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr);
+                return Err(format!("tesseract: {}", err.lines().last().unwrap_or("failed")));
+            }
+            let t = String::from_utf8_lossy(&out.stdout).into_owned();
+            let _ = std::fs::write(&cached, &t);
+            t
+        }
+    };
+    Ok(parse_tsv(&tsv))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_of_tesseract_tsv() {
+        let tsv = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n\
+                   1\t1\t0\t0\t0\t0\t0\t0\t800\t600\t-1\t\n\
+                   5\t1\t1\t1\t1\t1\t10\t20\t50\t15\t96\tHello\n\
+                   5\t1\t1\t1\t1\t2\t70\t20\t60\t15\t95\tworld\n\
+                   5\t1\t1\t1\t2\t1\t10\t40\t30\t15\t90\tagain\n\
+                   5\t1\t1\t1\t2\t2\t50\t40\t30\t15\t-1\t \n";
+        let w = parse_tsv(tsv);
+        assert_eq!(w.len(), 3);
+        assert_eq!(w[0], Word { text: "Hello".into(), rect: [10.0, 20.0, 60.0, 35.0], line: 0 });
+        assert_eq!((w[1].line, w[2].line, w[2].text.as_str()), (0, 1, "again"));
+    }
 
     #[test]
     fn default_languages_follow_the_locale() {

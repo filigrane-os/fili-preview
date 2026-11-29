@@ -301,14 +301,14 @@ ApplicationWindow {
                 Fili.publishContext("{}");
                 return;
             }
-            const sel = win.view.textual && win.view.view ? win.view.view.selectedText : win.doc.selectedText;
+            const sel = (win.view.textual || win.view.image) && win.view.view ? win.view.view.selectedText : win.doc.selectedText;
             Fili.publishContext(JSON.stringify({
                 location: win.doc.path, kind: win.doc.kind, page: win.view.currentPage + 1, page_count: win.doc.pageCount,
                 selection: sel, dirty: win.doc.dirty, tabs: win.tabs.map(t => t.doc.path)
             }));
         }
     }
-    readonly property var contextKey: [doc ? doc.path : "", view ? view.currentPage : 0, doc ? doc.selectionRev : 0, doc ? doc.dirty : false, tabs.length]
+    readonly property var contextKey: [doc ? doc.path : "", view ? view.currentPage : 0, doc ? doc.selectionRev : 0, doc ? doc.dirty : false, tabs.length, view && view.image && view.view ? view.view.selectedText : ""]
     onContextKeyChanged: contextTimer.restart()
 
     // ---- Commands: the menu of the fili-bar and the assistant (fili-preview ctl) ---------------------------------------
@@ -416,7 +416,7 @@ ApplicationWindow {
             tabs: tabs.map(t => ({ path: t.doc.path, kind: t.doc.kind, title: t.doc.title, dirty: t.doc.dirty })),
             current: current, path: doc ? doc.path : "", kind: doc ? doc.kind : "", page: view ? view.currentPage + 1 : 0,
             page_count: doc ? doc.pageCount : 0, zoom: view ? Math.round(view.zoom * 100) : 0, fit: view ? view.fit : "",
-            layout: layout, selection: doc ? doc.selectedText : "", search: doc ? doc.query : "", hits: hitCount,
+            layout: layout, selection: view && view.image && view.view ? view.view.selectedText : doc ? doc.selectedText : "", search: doc ? doc.query : "", hits: hitCount,
             locked: doc ? doc.locked : false, dirty: doc ? doc.dirty : false, error: doc ? doc.error : "",
             sidebar: sidebarShown, inspector: inspectorOpen, slideshow: slideshow, markup: markupShown, markup_tool: markupTool
         };
@@ -588,6 +588,10 @@ ApplicationWindow {
         if (doc.selectedText !== "") {
             Fili.copyText(doc.selectedText);
             notify(Fili.tr("Copied"));
+        } else if (view.image && view.view && view.view.selectedText !== "") {
+            // Words selected on the picture
+            view.view.copyText();
+            notify(Fili.tr("Copied"));
         } else if (view.image)
             composeImage(png => {
                 if (Fili.copyImage(png !== "" ? png : doc.display))
@@ -599,6 +603,8 @@ ApplicationWindow {
             view.view.selectAll();
         else if (paged)
             doc.selectPage(view.currentPage);
+        else if (view.image && view.view)
+            view.view.selectAllText();
     }
     // The picture on the clipboard (a screenshot): opened with the Markup bar, Ctrl+C copies it back marked up, Ctrl+S saves it
     // in the screenshot folder

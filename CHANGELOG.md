@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The text of a picture can be selected in place (like Live Text): the first drag on the picture, or Select All, has tesseract
+  read its words once (cached per file); then a drag over the words selects them (a double click: the line), Ctrl+C copies them
+  with their line breaks, and the assistant gets them as the selection. A drag elsewhere still pans; nothing is read unless
+  asked.
 - *Recognise Text…* (File menu): a scanned PDF or a photo of a page becomes a searchable copy. Each page without text is
   rendered at 300 dpi and read by tesseract (optional package `tesseract-ocr` and its languages, run only when asked, on a
   thread, page by page with a progress bar, stopped by closing the dialog); pages that already have text are kept as they are.

@@ -337,5 +337,7 @@
   "installed: %1": "installées : %1",
   "Every page already has text: nothing to recognise.": "Chaque page a déjà du texte : rien à reconnaître.",
   "Pages read: %1 · already text: %2 · searchable copy: %3": "Pages lues : %1 · déjà du texte : %2 · copie interrogeable : %3",
-  "Page %1 (old), %2 (new)": "Page %1 (ancienne), %2 (nouvelle)"
+  "Page %1 (old), %2 (new)": "Page %1 (ancienne), %2 (nouvelle)",
+  "No text found in this picture": "Aucun texte trouvé dans cette image",
+  "Reading the text of the picture…": "Lecture du texte de l’image…"
 }
