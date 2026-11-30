@@ -1118,7 +1118,7 @@ ApplicationWindow {
                 anchors.bottom: parent.bottom
                 width: parent.width
                 height: FiliTheme.borderWidth
-                color: FiliTheme.border
+                color: FiliTheme.divider
             }
             FiliIconButton {
                 id: sidebarButton
@@ -1329,7 +1329,7 @@ ApplicationWindow {
                                         radius: FiliTheme.radiusControl
                                         color: thumb.current || thumb.picked ? FiliTheme.selection : "transparent"
                                         border.width: thumb.current || thumb.picked ? 1 : 0
-                                        border.color: FiliTheme.accentColor
+                                        border.color: FiliTheme.textSecondary
                                 }
                                 Rectangle {
                                     x: pv.x - 1
@@ -1358,7 +1358,7 @@ ApplicationWindow {
                                     font.family: FiliTheme.font
                                     font.pixelSize: FiliTheme.sizeSmall
                                     font.weight: thumb.current ? FiliTheme.weightAccent : Font.Normal
-                                    color: thumb.current ? FiliTheme.accentColor : FiliTheme.textSecondary
+                                    color: thumb.current ? FiliTheme.text : FiliTheme.textSecondary
                                 }
                                 // Click: show the page (Ctrl / Shift: pick pages for the operations); drag: move it, or onto a tab
                                 MouseArea {
@@ -1518,7 +1518,7 @@ ApplicationWindow {
                             elide: Text.ElideMiddle
                             font.family: FiliTheme.font
                             font.pixelSize: FiliTheme.sizeSmall
-                            color: sib.current ? FiliTheme.accentColor : FiliTheme.text
+                            color: sib.current ? FiliTheme.text : FiliTheme.text
                         }
                         MouseArea {
                             id: sibArea
@@ -1685,7 +1685,7 @@ ApplicationWindow {
             Rectangle {
                 width: FiliTheme.borderWidth
                 height: parent.height
-                color: FiliTheme.border
+                color: FiliTheme.divider
             }
             readonly property var info: visible && win.doc && win.doc.revision >= 0 ? JSON.parse(win.doc.metadata()) : null
             Flickable {
@@ -1807,7 +1807,7 @@ ApplicationWindow {
             Rectangle {
                 width: parent.width
                 height: FiliTheme.borderWidth
-                color: FiliTheme.border
+                color: FiliTheme.divider
             }
             // What the app waits for, over the usual content
             Text {
