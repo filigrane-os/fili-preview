@@ -38,6 +38,8 @@ ApplicationWindow {
     // Edits not saved: of the document, or the markup of a picture
     function isDirty(t) { return t.doc.dirty || t.view.marks.length > 0; }
     readonly property bool dirty: tab !== null && (doc.dirty || view.marks.length > 0)
+    // fili-share is installed (Filigrane): Share… is offered
+    readonly property bool canShare: Fili.shareAvailable()
     Component { id: docComp; EpDocument {} }
     Component { id: pageMarkupComp; PageMarkup { host: win } }
     Component { id: imageMarkupComp; ImageMarkup { host: win } }
@@ -321,6 +323,8 @@ ApplicationWindow {
         "close-tab": { on: () => win.tab !== null, run: () => win.closeTab(win.current, false) },
         "close": { on: () => true, run: () => win.quit() },
         "print": { on: () => win.view !== null && !win.view.textual, run: () => win.printDoc() },
+        // Share sheet of the kit (fili-share): Facteur, Conversations, Bluetooth, LocalSend; the edits are saved first
+        "share": { on: () => win.doc !== null && win.canShare, run: () => (win.dirty || win.tab.clipboard) ? win.saveCurrent(() => shareSheet.open([win.doc.path])) : shareSheet.open([win.doc.path]) },
         "export-pdf": { on: () => win.view !== null && !win.view.textual, run: () => win.exportAs("pdf") },
         "export-clean": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => win.exportAs("clean") },
         "reduce": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => reduceDialog.ask() },
@@ -1209,6 +1213,15 @@ ApplicationWindow {
                     onClicked: win.runAction("markup")
                 }
                 FiliIconButton {
+                    name: "share"
+                    visible: win.canShare
+                    enabledState: win.doc !== null
+                    tip: Fili.tr("Share…")
+                    accented: win.attending
+                    ink: win.attending ? win.onAccent : FiliTheme.text
+                    onClicked: win.runAction("share")
+                }
+                FiliIconButton {
                     name: "info"
                     tip: Fili.tr("Inspector")
                     hint: "Ctrl+I"
@@ -2057,6 +2070,12 @@ ApplicationWindow {
                 onAccepted: passwordDialog.accept()
             }
         }
+    // Share… (header button, File menu): the document to Facteur, Conversations, Bluetooth or LocalSend (fili-share)
+    FiliShareSheet {
+        id: shareSheet
+        parent: frame
+        onSent: name => win.notify(Fili.tr("Sending to %1…").replace("%1", name), false)
+    }
         // A text to place (Text, Note of the Markup bar): `then(text)` when confirmed
     FiliDialog {
         id: textDialog

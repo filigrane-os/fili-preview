@@ -15,6 +15,8 @@
   only the user moves the rejected ones to the Trash.
 - A scan without text: `ctl action ocr fra+eng` starts Recognise Text (the user saves the copy); after it, `ctl text` of the
   copy reads it.
+- Sending the document to someone: `ctl action share` opens the Share sheet (Facteur: a new message with it attached;
+  Conversations, Bluetooth, LocalSend: the user picks the conversation or device). The user chooses; never send it yourself.
 - The context (Mod+Y) gives the file (`location`), the page on screen and the text the user selected (`selection`).
 - Never save, delete pages, export over a file or print on your own: those are decisions of the user. A file changes through
   `fili-tx` (`fili-tx undo` reverts it); a copy goes next to the original, never over it.
