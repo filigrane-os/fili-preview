@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+
+- fili-ui kit v0.9.1 (night ink look): the current page and the current file of the folder strip are marked in the text colour on the neutral selection, not the accent; lighter dividers.
+
 ## 1.1.1
 
 - CSV files with any separator: *View > Separator* (also in the context menu of a table) reads the file again with a comma,
