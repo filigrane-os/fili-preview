@@ -308,6 +308,10 @@ pub mod qobject {
         // Selects text from point a to point b (points of the pages), by character (mode 0), word (1) or line (2)
         #[qinvokable]
         fn select(self: Pin<&mut EpDocument>, page_a: i32, xa: f64, ya: f64, page_b: i32, xb: f64, yb: f64, mode: i32);
+        // Selects the text inside a rectangle of a page (Ctrl + drag), line by line (points of the page)
+        #[qinvokable]
+        #[cxx_name = "selectBlock"]
+        fn select_block(self: Pin<&mut EpDocument>, page: i32, x0: f64, y0: f64, x1: f64, y1: f64);
         #[qinvokable]
         #[cxx_name = "selectPage"]
         fn select_page(self: Pin<&mut EpDocument>, page: i32);
@@ -1564,6 +1568,20 @@ impl qobject::EpDocument {
         let mut me = self.as_mut().rust_mut();
         me.selection = boxes;
         me.selected_text = QString::from(text.trim_end());
+        me.selection_rev = me.selection_rev.wrapping_add(1);
+        drop(me);
+        self.as_mut().selection_changed();
+    }
+
+    pub fn select_block(mut self: Pin<&mut Self>, page: i32, x0: f64, y0: f64, x1: f64, y1: f64) {
+        if self.kind.to_string() != "paged" || !self.opened || self.locked {
+            return;
+        }
+        let chars = chars_of(self.doc_id, page, self.revision);
+        let (boxes, text) = doc::block(&chars, [x0 as f32, y0 as f32, x1 as f32, y1 as f32]);
+        let mut me = self.as_mut().rust_mut();
+        me.selection = if boxes.is_empty() { HashMap::new() } else { HashMap::from([(page, boxes)]) };
+        me.selected_text = QString::from(&text);
         me.selection_rev = me.selection_rev.wrapping_add(1);
         drop(me);
         self.as_mut().selection_changed();

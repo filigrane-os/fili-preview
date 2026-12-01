@@ -224,6 +224,39 @@ pub fn find(chars: &[Char], query: &str) -> Vec<(usize, usize)> {
     hits
 }
 
+/// Block selection (Ctrl + drag): the characters whose middle is inside the rectangle `[x0, y0, x1, y1]`, line by line.
+/// One box per line (the union of its characters) and the text, one line of text per line of the page, with the blanks
+/// at both ends of each line left out (a column of a table, the messages of a log without their times).
+pub fn block(chars: &[Char], r: [f32; 4]) -> (Vec<[f32; 4]>, String) {
+    let (left, right) = (r[0].min(r[2]), r[0].max(r[2]));
+    let (top, bottom) = (r[1].min(r[3]), r[1].max(r[3]));
+    let inside = |c: &Char| {
+        let (x, y) = ((c.rect[0] + c.rect[2]) / 2.0, (c.rect[1] + c.rect[3]) / 2.0);
+        // An end-of-line marker has no width: it is never part of a block
+        c.rect[2] - c.rect[0] > 0.0 && (left..=right).contains(&x) && (top..=bottom).contains(&y)
+    };
+    let mut boxes: Vec<[f32; 4]> = Vec::new();
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = None;
+    for c in chars.iter().filter(|c| inside(c)) {
+        if line != Some(c.line) {
+            line = Some(c.line);
+            boxes.push(c.rect);
+            lines.push(String::new());
+        }
+        let (b, t) = (boxes.last_mut().unwrap(), lines.last_mut().unwrap());
+        b[0] = b[0].min(c.rect[0]);
+        b[1] = b[1].min(c.rect[1]);
+        b[2] = b[2].max(c.rect[2]);
+        b[3] = b[3].max(c.rect[3]);
+        t.push(if c.c == '\n' || c.c == '\t' { ' ' } else { c.c });
+    }
+    // A line of blanks only (spaces between two columns) is neither shown nor copied
+    let (boxes, lines): (Vec<_>, Vec<_>) =
+        boxes.into_iter().zip(lines).filter(|(_, t)| !t.trim().is_empty()).map(|(b, t)| (b, t.trim().to_string())).unzip();
+    (boxes, lines.join("\n"))
+}
+
 /// The text of the characters `from..to`
 pub fn text(chars: &[Char], from: usize, to: usize) -> String {
     chars[from.min(chars.len())..to.min(chars.len())].iter().map(|c| c.c).collect::<String>()
@@ -371,6 +404,22 @@ mod tests {
         assert!(find(&p, "  ").is_empty());
         assert!(find(&p, "absent").is_empty());
         assert_eq!(text(&p, 6, 11), "world");
+    }
+
+    #[test]
+    fn a_block_keeps_to_its_rectangle() {
+        let p = page();
+        // Columns 2..6 of both lines ("llo " and "ole")
+        let (b, t) = block(&p, [20.0, 0.0, 60.0, 32.0]);
+        assert_eq!(t, "llo\nole");
+        assert_eq!(b, vec![[20.0, 0.0, 60.0, 12.0], [20.0, 20.0, 50.0, 32.0]]);
+        // Dragged the other way: the same block
+        assert_eq!(block(&p, [60.0, 32.0, 20.0, 0.0]).1, "llo\nole");
+        // Half of a character is not enough: its middle must be inside
+        assert_eq!(block(&p, [26.0, 0.0, 36.0, 12.0]).1, "l");
+        // Nothing but blanks: nothing
+        assert!(block(&p, [50.0, 0.0, 60.0, 12.0]).0.is_empty());
+        assert_eq!(block(&p, [300.0, 0.0, 400.0, 40.0]).1, "");
     }
 
     #[test]
