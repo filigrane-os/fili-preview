@@ -1907,7 +1907,7 @@ ApplicationWindow {
                     const parts = [];
                     if (win.view)
                         parts.push(Math.round(win.view.zoom * 100) + " %");
-                    if (win.view.image && win.view.view)
+                    if (win.view && win.view.image && win.view.view)
                         parts.push(Math.round(win.view.view.nativeW) + " × " + Math.round(win.view.view.nativeH) + " px");
                     parts.push(win.doc.path.split(".").pop().toUpperCase());
                     return parts.join("  ·  ");
