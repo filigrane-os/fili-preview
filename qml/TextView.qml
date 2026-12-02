@@ -12,7 +12,7 @@ Item {
     property string tool: "select"
     property int currentPage: 0
     readonly property int pageCount: 1
-    readonly property string selectedText: edit.selectedText
+    readonly property string selectedText: block.active ? block.text : edit.selectedText
     property Component overlay: null
     signal contextRequested(real x, real y)
 
@@ -34,8 +34,9 @@ Item {
         flick.contentY = Math.max(0, Math.min(Math.max(0, flick.contentHeight - flick.height), flick.contentY + dy));
     }
     function scrollScreen(dir) { scrollBy(0, dir * (flick.height - 40)); }
-    function selectAll() { edit.selectAll(); }
-    function copy() { edit.copy(); }
+    function selectAll() { block.clear(); edit.selectAll(); }
+    // A block selection (Ctrl + drag) first
+    function copy() { if (!block.copy()) edit.copy(); }
     // Finds `query` after the selection (backwards: before it), selects it and shows it; false when absent
     function find(query, backwards) {
         if (query === "")
@@ -107,6 +108,8 @@ Item {
             }
         }
     }
+    // Ctrl + drag: the text inside a rectangle (a column of a CSV, of a log)
+    FiliBlockSelect { id: block; target: edit; flick: flick }
     FiliScrollBar {
         flick: flick
         anchors { top: parent.top; bottom: parent.bottom; right: parent.right }

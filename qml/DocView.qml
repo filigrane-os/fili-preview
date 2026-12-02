@@ -2,8 +2,8 @@
 // rows are laid out from the page sizes (no item per page): a ring of slots follows the scroll, each slot keeps its page while it
 // is visible, so scrolling back and forth never draws a page twice (src/bridge.rs keeps the rendered pages). On a page: the
 // pixels (PageView), the places found by the search, the selected text, the links; the Markup layer of the window on top.
-// Mouse: drag selects text (double click a word, triple click a line), middle button or the Hand tool pans, Ctrl+wheel or a
-// pinch zooms around the pointer.
+// Mouse: drag selects text (double click a word, triple click a line, Ctrl + drag the text inside a rectangle), middle
+// button or the Hand tool pans, Ctrl+wheel or a pinch zooms around the pointer.
 import QtQuick
 import Fili.Epreuve
 import Fili.UI
@@ -208,6 +208,14 @@ Item {
 
     // ---- Selection --------------------------------------------------------------------------------------------
     property var anchor: null    // {page, x, y} in points where the drag started
+    // Ctrl + drag: block selection, the text inside a rectangle of the anchor's page (blockEnd: its other corner, points)
+    property bool blockMode: false
+    property var blockEnd: null
+    property Item blockPage: null
+    function extendBlock(x, y) {
+        view.blockEnd = { x: x, y: y };
+        view.doc.selectBlock(view.anchor.page, view.anchor.x, view.anchor.y, x, y);
+    }
     property int clicks: 0
     property var lastPress: null
     Timer { id: clickTimer; interval: 400; onTriggered: view.clicks = 0 }
@@ -435,7 +443,21 @@ Item {
                                 }
                             }
                         }
-                        // Selection of text with the mouse
+                        // The rectangle of a block selection being drawn (Ctrl + drag)
+                        Rectangle {
+                            z: 2
+                            readonly property var a: view.anchor
+                            readonly property var b: view.blockEnd
+                            visible: view.blockMode && b !== null && a !== null && a.page === pageItem.page
+                            x: visible ? Math.min(a.x, b.x) * view.zoom : 0
+                            y: visible ? Math.min(a.y, b.y) * view.zoom : 0
+                            width: visible ? Math.abs(b.x - a.x) * view.zoom : 0
+                            height: visible ? Math.abs(b.y - a.y) * view.zoom : 0
+                            color: "transparent"
+                            border.width: 1
+                            border.color: FiliTheme.textSecondary
+                        }
+                        // Selection of text with the mouse (Ctrl + drag: a block, the text inside the rectangle)
                         MouseArea {
                             anchors.fill: parent
                             z: 1
@@ -457,6 +479,16 @@ Item {
                                 view.clicks = again ? view.clicks + 1 : 1;
                                 view.lastPress = { page: pageItem.page, x: m.x, y: m.y };
                                 clickTimer.restart();
+                                view.blockMode = false;
+                                view.blockEnd = null;
+                                if (m.modifiers & Qt.ControlModifier) {
+                                    view.clicks = 1;
+                                    view.blockMode = true;
+                                    view.blockPage = pageItem;
+                                    view.anchor = { page: pageItem.page, x: x, y: y };
+                                    view.doc.clearSelection();
+                                    return;
+                                }
                                 if (m.modifiers & Qt.ShiftModifier && view.anchor) {
                                     view.doc.select(view.anchor.page, view.anchor.x, view.anchor.y, pageItem.page, x, y, 0);
                                     return;
@@ -470,6 +502,14 @@ Item {
                             onPositionChanged: m => {
                                 if (!pressed || !view.anchor || view.clicks > 1)
                                     return;
+                                if (view.blockMode) {
+                                    // The rectangle stays on the page where it started
+                                    view.extendBlock(m.x / view.zoom, m.y / view.zoom);
+                                    const e = mapToItem(flick, m.x, m.y);
+                                    autoScroll.at = e;
+                                    autoScroll.dy = e.y < 30 ? -20 : e.y > flick.height - 30 ? 20 : 0;
+                                    return;
+                                }
                                 // The pointer may be over another page of the row or the next rows: find the page under it
                                 const p = mapToItem(flick.contentItem, m.x, m.y);
                                 const hit = view.pageAtContent(p.x, p.y);
@@ -482,6 +522,7 @@ Item {
                             }
                             onReleased: {
                                 autoScroll.dy = 0;
+                                view.blockEnd = null;
                                 if (view.tool !== "select" && view.doc.selectedText !== "")
                                     view.textMarked();
                             }
@@ -526,6 +567,13 @@ Item {
             view.scrollBy(0, dy);
             if (!view.anchor || !view.doc)
                 return;
+            if (view.blockMode) {
+                if (view.blockPage && view.blockEnd) {
+                    const b = flick.mapToItem(view.blockPage, at.x, Math.max(0, Math.min(flick.height - 1, at.y)));
+                    view.extendBlock(b.x / view.zoom, b.y / view.zoom);
+                }
+                return;
+            }
             const p = flick.mapToItem(flick.contentItem, at.x, Math.max(0, Math.min(flick.height - 1, at.y)));
             const hit = view.pageAtContent(p.x, p.y);
             if (hit)

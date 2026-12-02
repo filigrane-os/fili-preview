@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Block selection: hold Ctrl and drag to select only the text inside a rectangle, line by line (a column of a table, of a
+  page set in columns). On a page of a document and in text, Markdown, code and CSV files; Copy, Highlight, Underline,
+  Strike Out and Redact work on the block. fili-ui kit v0.12.0 (`FiliBlockSelect`).
+
 ## 1.2.0
 
 - fili-ui kit v0.9.1 (night ink look): the current page and the current file of the folder strip are marked in the text colour on the neutral selection, not the accent; lighter dividers.
