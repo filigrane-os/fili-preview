@@ -354,5 +354,7 @@
   "Tab": "Tabulation",
   "Pipe": "Barre verticale",
   "Colon": "Deux-points",
-  "Space": "Espace"
+  "Space": "Espace",
+  "Fold the sidebar to icons": "Réduire la barre latérale en icônes",
+  "Show the sidebar": "Afficher la barre latérale"
 }
