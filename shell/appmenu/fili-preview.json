@@ -118,6 +118,10 @@
           "keys": "Ctrl+P"
         },
         {
+          "label": "Share…",
+          "exec": "fili-preview ctl --pid %pid action share"
+        },
+        {
           "sep": true
         },
         {

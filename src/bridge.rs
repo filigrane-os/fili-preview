@@ -217,6 +217,28 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "comparedPage"]
         fn compared_page(self: Pin<&mut Fili>, run: i32, json: &QString);
+
+        // Share sheet of the kit (FiliShareSheet, through fili-share): whether fili-share is installed; the destinations
+        // (`fili-share protocols --apps`) answered by `shareProtocolsReady(json)`, the peers of one answered by
+        // `sharePeersReady(proto, tag, json)`, and the sending (detached: fili-share notifies the end). `paths`: one per line
+        #[qinvokable]
+        #[cxx_name = "shareAvailable"]
+        fn share_available(self: &Fili) -> bool;
+        #[qinvokable]
+        #[cxx_name = "shareProtocols"]
+        fn share_protocols(self: Pin<&mut Fili>);
+        #[qsignal]
+        #[cxx_name = "shareProtocolsReady"]
+        fn share_protocols_ready(self: Pin<&mut Fili>, json: &QString);
+        #[qinvokable]
+        #[cxx_name = "sharePeers"]
+        fn share_peers(self: Pin<&mut Fili>, proto: &QString, tag: &QString);
+        #[qsignal]
+        #[cxx_name = "sharePeersReady"]
+        fn share_peers_ready(self: Pin<&mut Fili>, proto: &QString, tag: &QString, json: &QString);
+        #[qinvokable]
+        #[cxx_name = "shareSend"]
+        fn share_send(self: &Fili, proto: &QString, id: &QString, name: &QString, paths: &QString);
     }
 
     extern "RustQt" {
@@ -617,6 +639,28 @@ pub fn args() -> Vec<String> {
     std::env::args().skip(1).collect()
 }
 
+/// fili-share: on the PATH, or in ~/.local/bin where the Filigrane bootstrap links it (a window started by niri may
+/// have a PATH without it)
+fn share_bin() -> Option<PathBuf> {
+    let on_path =
+        std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join("fili-share")).find(|f| f.is_file()));
+    on_path.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/bin/fili-share")).filter(|f| f.is_file()))
+}
+
+/// Output of `fili-share ARGS` (JSON); an empty list when it is missing or fails
+fn share_run(args: &[&str]) -> String {
+    let Some(bin) = share_bin() else { return "[]".to_string() };
+    let out = std::process::Command::new(bin)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    match out {
+        Ok(o) if o.status.success() && !o.stdout.is_empty() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        _ => "[]".to_string(),
+    }
+}
+
 fn quiet(cmd: &mut std::process::Command) -> &mut std::process::Command {
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
 }
@@ -949,6 +993,38 @@ impl qobject::Fili {
 
     pub fn lia_available(&self) -> bool {
         files::program_exists("fili-ai-daemon")
+    }
+
+    pub fn share_available(&self) -> bool {
+        share_bin().is_some()
+    }
+
+    pub fn share_protocols(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let json = share_run(&["protocols", "--apps"]);
+            let _ = qt.queue(move |mut f| f.as_mut().share_protocols_ready(&QString::from(&json)));
+        });
+    }
+
+    pub fn share_peers(self: Pin<&mut Self>, proto: &QString, tag: &QString) {
+        let (proto, tag) = (proto.to_string(), tag.to_string());
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let json = share_run(&["peers", &proto]);
+            let _ = qt.queue(move |mut f| {
+                f.as_mut().share_peers_ready(&QString::from(&proto), &QString::from(&tag), &QString::from(&json))
+            });
+        });
+    }
+
+    pub fn share_send(&self, proto: &QString, id: &QString, name: &QString, paths: &QString) {
+        let mut args = vec!["send-files".to_string(), proto.to_string(), id.to_string(), name.to_string()];
+        args.extend(paths.to_string().lines().filter(|l| !l.is_empty()).map(str::to_string));
+        let Some(bin) = share_bin() else { return };
+        if let Ok(mut child) = quiet(std::process::Command::new(bin).args(args)).spawn() {
+            std::thread::spawn(move || child.wait());
+        }
     }
 
     pub fn report_problem(&self, text: &QString) -> QString {
