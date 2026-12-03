@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.0
+
+- Named themes (`fili-theme use`, Settings > Appearance) now apply to Épreuve: the theme is read by the shared reader of the fili-ui kit.
+- fili-ui kit v0.18.0.
+
 ## 1.3.0
 
 - Block selection: hold Ctrl and drag to select only the text inside a rectangle, line by line (a column of a table, of a
