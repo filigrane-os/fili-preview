@@ -117,6 +117,10 @@
       "keys": "Ctrl+P"
     },
     {
+      "name": "share",
+      "label": "Share…"
+    },
+    {
       "name": "export-pdf",
       "label": "Export as PDF…"
     },
