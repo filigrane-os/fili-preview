@@ -73,6 +73,15 @@ unsafe extern "C" {
     fn ep_drop_context(ctx: *mut FzContext);
     fn ep_open(ctx: *mut FzContext, path: *const c_char, w: c_float, h: c_float, em: c_float) -> *mut FzDocument;
     fn ep_new_pdf(ctx: *mut FzContext) -> *mut FzDocument;
+    fn ep_open_html(
+        ctx: *mut FzContext,
+        html: *const c_char,
+        len: usize,
+        dir: *const c_char,
+        w: c_float,
+        h: c_float,
+        em: c_float,
+    ) -> *mut FzDocument;
     fn ep_drop_doc(ctx: *mut FzContext, doc: *mut FzDocument);
     fn ep_relayout(ctx: *mut FzContext, doc: *mut FzDocument, w: c_float, h: c_float, em: c_float) -> c_int;
     fn ep_needs_password(ctx: *mut FzContext, doc: *mut FzDocument) -> c_int;
@@ -261,6 +270,20 @@ impl Mu {
         let p = c_string(path)?;
         let (w, h, em) = REFLOW;
         let d = unsafe { ep_open(self.ctx, p.as_ptr(), w, h, em) };
+        if d.is_null() {
+            return Err(last_error());
+        }
+        if let Some(old) = self.docs.insert(id, d) {
+            unsafe { ep_drop_doc(self.ctx, old) };
+        }
+        Ok(())
+    }
+
+    /// An HTML document on pages of `page` = (width, height, text size) in points; `dir` holds what it refers to
+    pub fn open_html(&mut self, id: u32, html: &str, dir: &str, page: (f32, f32, f32)) -> Result<(), String> {
+        let dir = c_string(dir)?;
+        let (w, h, em) = page;
+        let d = unsafe { ep_open_html(self.ctx, html.as_ptr().cast(), html.len(), dir.as_ptr(), w, h, em) };
         if d.is_null() {
             return Err(last_error());
         }

@@ -77,6 +77,33 @@ fz_document *ep_open(fz_context *ctx, const char *path, float w, float h, float 
 	return doc;
 }
 
+/* An HTML document held in memory, laid out like above; what it refers to (pictures, a font) is read from the folder `dir` */
+fz_document *ep_open_html(fz_context *ctx, const char *html, size_t len, const char *dir, float w, float h, float em)
+{
+	fz_document *doc = NULL;
+	fz_stream *stm = NULL;
+	fz_archive *base = NULL;
+	fz_var(doc);
+	fz_var(stm);
+	fz_var(base);
+	fz_try(ctx) {
+		base = fz_open_directory(ctx, dir);
+		stm = fz_open_memory(ctx, (const unsigned char *)html, len);
+		doc = fz_open_document_with_stream_and_dir(ctx, "text.html", stm, base);
+		fz_layout_document(ctx, doc, w, h, em);
+	}
+	fz_always(ctx) {
+		fz_drop_stream(ctx, stm);
+		fz_drop_archive(ctx, base);
+	}
+	fz_catch(ctx) {
+		fz_drop_document(ctx, doc);
+		fail(ctx);
+		return NULL;
+	}
+	return doc;
+}
+
 /* A new empty PDF (extracting pages, merging, an image turned into a PDF) */
 fz_document *ep_new_pdf(fz_context *ctx)
 {

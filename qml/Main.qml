@@ -322,10 +322,10 @@ ApplicationWindow {
         "paste-new": { on: () => true, run: () => win.pasteNew() },
         "close-tab": { on: () => win.tab !== null, run: () => win.closeTab(win.current, false) },
         "close": { on: () => true, run: () => win.quit() },
-        "print": { on: () => win.view !== null && !win.view.textual, run: () => win.printDoc() },
+        "print": { on: () => win.view !== null, run: () => win.printDoc() },
         // Share sheet of the kit (fili-share): Facteur, Conversations, Bluetooth, LocalSend; the edits are saved first
         "share": { on: () => win.doc !== null && win.canShare, run: () => (win.dirty || win.tab.clipboard) ? win.saveCurrent(() => shareSheet.open([win.doc.path])) : shareSheet.open([win.doc.path]) },
-        "export-pdf": { on: () => win.view !== null && !win.view.textual, run: () => win.exportAs("pdf") },
+        "export-pdf": { on: () => win.view !== null, run: () => win.exportAs("pdf") },
         "export-clean": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => win.exportAs("clean") },
         "reduce": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => reduceDialog.ask() },
         "compare": { on: () => win.doc !== null && (win.view.paged || win.view.image), run: () => compareDialog.ask() },
@@ -658,17 +658,26 @@ ApplicationWindow {
         Fili.remember(path, 0);
     }
     function printDoc() {
-        let path = doc.path;
-        if (!(doc.kind === "paged" && doc.pdf && !doc.dirty)) {
-            path = Fili.tempFile("pdf");
-            const err = doc.exportPdf(path);
-            if (err !== "") {
-                notify(err, true);
-                return;
-            }
+        if (doc.kind === "paged" && doc.pdf && !doc.dirty) {
+            sendToPrinter(doc.path);
+            return;
         }
+        const path = Fili.tempFile("pdf");
+        writePdf(path, err => err === "" ? sendToPrinter(path) : notify(err, true));
+    }
+    function sendToPrinter(path) {
         const err = Fili.print(path, 1);
         notify(err === "" ? Fili.tr("Sent to the printer") : err, err !== "");
+    }
+    // The current document as a PDF, then done(error). A picture with marks, or one MuPDF cannot read (AVIF, HEIC, JPEG XL),
+    // goes through the picture as the window draws it
+    function writePdf(path, done) {
+        const marked = view.image && view.marks.length > 0;
+        const err = marked ? "" : doc.exportPdf(path);
+        if (view.image && (marked || err !== ""))
+            composeImage(png => done(doc.saveImage(png, path)));
+        else
+            done(err);
     }
     // Export As: the file chooser, then the export ("pdf": as a PDF; "clean": the same format without metadata)
     property string exportKind: ""
@@ -2571,7 +2580,11 @@ ApplicationWindow {
                     });
                     return;
                 }
-                const err = k === "pdf" ? win.doc.exportPdf(path) : k === "clean" ? win.doc.exportClean(path) : k === "reduced" ? win.doc.keepReduced(reduceDialog.result.path, path) : k === "ocr" ? win.doc.keepReduced(ocrDialog.result.path, path) : k === "extract" ? win.doc.extractPages(JSON.stringify(win.targetPages()), path) : win.doc.saveAs(path);
+                if (k === "pdf") {
+                    win.writePdf(path, e => win.notify(e === "" ? Fili.tr("Exported: %1").replace("%1", path.split("/").pop()) : e, e !== ""));
+                    return;
+                }
+                const err = k === "clean" ? win.doc.exportClean(path) : k === "reduced" ? win.doc.keepReduced(reduceDialog.result.path, path) : k === "ocr" ? win.doc.keepReduced(ocrDialog.result.path, path) : k === "extract" ? win.doc.extractPages(JSON.stringify(win.targetPages()), path) : win.doc.saveAs(path);
                 const done = k === "save-as" ? Fili.tr("Saved as %1") : Fili.tr("Exported: %1");
                 win.notify(err === "" ? done.replace("%1", path.split("/").pop()) : err, err !== "");
             }

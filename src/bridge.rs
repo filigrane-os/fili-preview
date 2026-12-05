@@ -1707,9 +1707,27 @@ impl qobject::EpDocument {
                 mu.close(tmp);
                 r
             }),
-            _ => Err(i18n::tr("This document cannot be written as a PDF").to_string()),
+            _ => self.write_text_pdf(&dest),
         };
         QString::from(&r.err().unwrap_or_default())
+    }
+
+    // Text, Markdown, code, table, font: what the window shows, laid out on A4 pages by MuPDF
+    fn write_text_pdf(&self, dest: &str) -> Result<(), String> {
+        let path = PathBuf::from(self.path.to_string());
+        let kind = doc::kind_of(&path).ok_or_else(|| i18n::tr("This document cannot be written as a PDF").to_string())?;
+        let content = self.text.to_string();
+        let html = crate::printable::html(kind, &content, &path)?;
+        let page = crate::printable::page(kind, &content);
+        let dir = path.parent().map_or_else(|| ".".to_string(), |p| p.display().to_string());
+        let tmp = u32::MAX - self.doc_id as u32;
+        let dest = dest.to_string();
+        engine::call(move |mu| {
+            mu.open_html(tmp, &html, &dir, page)?;
+            let r = mu.write_pdf(tmp, &dest);
+            mu.close(tmp);
+            r
+        })
     }
 
     pub fn export_clean(&self, dest: &QString) -> QString {
