@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+
+- *Print* and *Export as PDF* work for every document: text, Markdown (tables, local pictures), highlighted code, CSV / TSV
+  (landscape past six columns) and font specimens, laid out dark on white on A4 pages by MuPDF.
+- A marked-up picture is printed and exported as PDF with its marks.
+
 ## 1.4.1
 
 - Theme: fili-ui 0.20.0 (the theme's colours by name, secondary and info roles).
