@@ -13,6 +13,7 @@ mod imageops;
 mod inspect;
 mod logs;
 mod ocr;
+mod printable;
 mod reduce;
 mod save;
 mod table;

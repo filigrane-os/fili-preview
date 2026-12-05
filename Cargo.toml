@@ -1,6 +1,6 @@
 [package]
 name = "fili-preview"
-version = "1.4.1"
+version = "1.5.0"
 edition = "2024"
 description = "Épreuve (fili-preview): the document and image viewer of Filigrane (PDF, EPUB, comics, images, text), on MuPDF, in a Qt Quick window like Casier"
 license = "AGPL-3.0-or-later"
@@ -15,6 +15,8 @@ env_logger = { version = "0.11", default-features = false }
 libc = "0.2.191"
 log = "0.4"
 serde_json = "1"
+# Markdown as HTML, to print it or export it as PDF
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 # Compare two versions: word diff of the page texts
 similar = { version = "2", default-features = false, features = ["text"] }
 # Font files: their names, licence and glyph count (a specimen); no dependencies
