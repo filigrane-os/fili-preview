@@ -1,0 +1,384 @@
+// The Print panel: the printers CUPS knows (`lpstat`), the options their driver offers (`lpoptions -l`), the PDF that goes
+// to the printer, laid out on the chosen paper, and the job (`lp`). No CUPS library: the commands of the `cups` package,
+// optional; without them the panel says printing needs CUPS and still saves a PDF.
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use serde_json::{Value, json};
+
+use crate::doc::{Kind, engine};
+use crate::i18n::tr;
+
+/// Paper sizes in points (portrait), by the names CUPS drivers use; anything else is laid out on A4
+const PAPERS: [(&str, f32, f32); 10] = [
+    ("A4", 595.0, 842.0),
+    ("A3", 842.0, 1191.0),
+    ("A5", 420.0, 595.0),
+    ("Letter", 612.0, 792.0),
+    ("Legal", 612.0, 1008.0),
+    ("Executive", 522.0, 756.0),
+    ("B5", 499.0, 709.0),
+    ("B5jis", 516.0, 729.0),
+    ("iso_a4_210x297mm", 595.0, 842.0),
+    ("na_letter_8.5x11in", 612.0, 792.0),
+];
+
+// The option keys a driver may use for the same thing (PPD names first, then IPP)
+const PAPER_KEYS: [&str; 2] = ["PageSize", "media"];
+const COLOUR_KEYS: [&str; 4] = ["ColorModel", "ColorMode", "print-color-mode", "ColorModeSelect"];
+const DUPLEX_KEYS: [&str; 2] = ["Duplex", "sides"];
+
+/// Size of a page of `paper` in points, turned for landscape
+pub fn paper_size(paper: &str, landscape: bool) -> (f32, f32) {
+    let (_, w, h) = PAPERS.iter().find(|p| p.0.eq_ignore_ascii_case(paper)).copied().unwrap_or(PAPERS[0]);
+    if landscape { (h, w) } else { (w, h) }
+}
+
+fn run(program: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new(program).args(args).env("LC_ALL", "C").stdin(Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// One option of `lpoptions -l`: "Key/Label: one *two three" -> (key, choices, default)
+fn parse_option(line: &str) -> Option<(String, Vec<String>, String)> {
+    let (head, values) = line.split_once(':')?;
+    let key = head.split('/').next()?.trim().to_string();
+    let mut default = String::new();
+    let choices = values
+        .split_whitespace()
+        .map(|v| match v.strip_prefix('*') {
+            Some(d) => {
+                default = d.to_string();
+                d.to_string()
+            }
+            None => v.to_string(),
+        })
+        .collect::<Vec<_>>();
+    if default.is_empty() {
+        default = choices.first()?.clone();
+    }
+    Some((key, choices, default))
+}
+
+fn find<'a>(options: &'a [(String, Vec<String>, String)], keys: &[&str]) -> Option<&'a (String, Vec<String>, String)> {
+    keys.iter().find_map(|k| options.iter().find(|o| o.0 == *k))
+}
+
+fn grey(value: &str) -> bool {
+    let v = value.to_ascii_lowercase();
+    ["gray", "grey", "mono", "black"].iter().any(|g| v.contains(g))
+}
+
+fn paper_label(value: &str) -> String {
+    match value {
+        "Letter" | "na_letter_8.5x11in" => "US Letter".into(),
+        "Legal" | "na_legal_8.5x14in" => "US Legal".into(),
+        "iso_a4_210x297mm" => "A4".into(),
+        "iso_a5_148x210mm" => "A5".into(),
+        "iso_a3_297x420mm" => "A3".into(),
+        "B5jis" => "B5 (JIS)".into(),
+        v => v.strip_prefix("Env").map_or_else(|| v.to_string(), |e| format!("{} {e}", tr("Envelope"))),
+    }
+}
+
+/// What a printer's driver offers, from the lines of `lpoptions -p NAME -l`: paper, colour, two-sided (null when it
+/// cannot)
+pub fn options_of(listing: &str) -> Value {
+    let options = listing.lines().filter_map(parse_option).collect::<Vec<_>>();
+    let paper = find(&options, &PAPER_KEYS).map(|(key, choices, default)| {
+        let list = choices
+            .iter()
+            .filter(|c| !c.starts_with("Custom"))
+            .map(|c| json!({ "value": c, "label": paper_label(c) }))
+            .collect::<Vec<_>>();
+        json!({ "key": key, "choices": list, "default": default })
+    });
+    let colour = find(&options, &COLOUR_KEYS).and_then(|(key, choices, default)| {
+        let g = choices.iter().find(|c| grey(c))?;
+        let c = choices.iter().find(|c| !grey(c))?;
+        Some(json!({ "key": key, "colour": c, "grey": g, "default": if grey(default) { "grey" } else { "colour" } }))
+    });
+    let duplex = find(&options, &DUPLEX_KEYS).and_then(|(key, choices, default)| {
+        let pick = |names: &[&str]| choices.iter().find(|c| names.iter().any(|n| c.eq_ignore_ascii_case(n))).cloned();
+        let off = pick(&["None", "one-sided"])?;
+        let long = pick(&["DuplexNoTumble", "two-sided-long-edge"])?;
+        let short = pick(&["DuplexTumble", "two-sided-short-edge"]).unwrap_or_default();
+        let current = if *default == long {
+            "long"
+        } else if *default == short && !short.is_empty() {
+            "short"
+        } else {
+            "off"
+        };
+        Some(json!({ "key": key, "off": off, "long": long, "short": short, "default": current }))
+    });
+    json!({ "paper": paper, "colour": colour, "duplex": duplex })
+}
+
+/// State of each printer from `lpstat -p`: "idle", "printing", "stopped"
+fn states(listing: &str) -> Vec<(String, &'static str)> {
+    listing
+        .lines()
+        .filter_map(|l| {
+            let rest = l.strip_prefix("printer ")?;
+            let (name, what) = rest.split_once(' ')?;
+            let state = if what.contains("disabled") {
+                "stopped"
+            } else if what.contains("printing") {
+                "printing"
+            } else {
+                "idle"
+            };
+            Some((name.to_string(), state))
+        })
+        .collect()
+}
+
+/// The printers as JSON: {cups, printers: [{name, default, state, paper, colour, duplex}]}, the default one first
+pub fn printers() -> Value {
+    if !crate::files::program_exists("lp") {
+        return json!({ "cups": false, "printers": [] });
+    }
+    let names = run("lpstat", &["-e"]).unwrap_or_default();
+    let default = run("lpstat", &["-d"]).and_then(|d| d.split_once(':').map(|(_, n)| n.trim().to_string())).unwrap_or_default();
+    let states = states(&run("lpstat", &["-p"]).unwrap_or_default());
+    let mut list = names
+        .lines()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(|name| {
+            let mut p = options_of(&run("lpoptions", &["-p", name, "-l"]).unwrap_or_default());
+            p["name"] = json!(name);
+            p["default"] = json!(name == default);
+            p["state"] = json!(states.iter().find(|s| s.0 == name).map_or("idle", |s| s.1));
+            p
+        })
+        .collect::<Vec<_>>();
+    list.sort_by_key(|p| !p["default"].as_bool().unwrap_or(false));
+    json!({ "cups": true, "printers": list })
+}
+
+/// "1-3, 5" -> "1-3,5"; None when it is not a list of pages and ranges
+pub fn page_ranges(text: &str) -> Option<String> {
+    let s: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let ok = !s.is_empty()
+        && s.split(',').all(|part| {
+            let mut bounds = part.splitn(2, '-');
+            let a = bounds.next().unwrap_or("");
+            let b = bounds.next();
+            let num = |x: &str| !x.is_empty() && x.bytes().all(|c| c.is_ascii_digit()) && x.parse::<u32>().is_ok_and(|n| n > 0);
+            num(a) && b.is_none_or(|b| num(b) && b.parse::<u32>().unwrap_or(0) >= a.parse::<u32>().unwrap_or(0))
+        });
+    ok.then_some(s)
+}
+
+/// The arguments of `lp` for a job: {printer, copies, pages, title, options: {KEY: VALUE}}
+pub fn lp_args(job: &Value, pdf: &str) -> Result<Vec<String>, String> {
+    let printer = job["printer"].as_str().filter(|p| !p.is_empty()).ok_or_else(|| tr("Choose a printer").to_string())?;
+    let copies = job["copies"].as_i64().unwrap_or(1).clamp(1, 999);
+    let mut args = vec!["-d".to_string(), printer.to_string(), "-n".into(), copies.to_string()];
+    if copies > 1 {
+        args.extend(["-o".into(), "collate=true".into()]);
+    }
+    if let Some(pages) = job["pages"].as_str().filter(|p| !p.trim().is_empty()) {
+        args.extend(["-P".into(), page_ranges(pages).ok_or_else(|| tr("Pages: write them like 1-3, 5").to_string())?]);
+    }
+    if let Some(title) = job["title"].as_str().filter(|t| !t.is_empty()) {
+        args.extend(["-t".into(), title.to_string()]);
+    }
+    if let Some(options) = job["options"].as_object() {
+        let mut keys = options.keys().collect::<Vec<_>>();
+        keys.sort();
+        for k in keys {
+            if let Some(v) = options[k].as_str().filter(|v| !v.is_empty()) {
+                if !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') || v.contains(char::is_whitespace) {
+                    continue;
+                }
+                args.extend(["-o".into(), format!("{k}={v}")]);
+            }
+        }
+    }
+    args.extend(["--".into(), pdf.to_string()]);
+    Ok(args)
+}
+
+/// Sends the PDF: Ok(job id, e.g. "Dell-42"), Err with what `lp` said
+pub fn send(job: &Value, pdf: &str) -> Result<String, String> {
+    if !crate::files::program_exists("lp") {
+        return Err(tr("Printing needs CUPS (the lp command)").to_string());
+    }
+    let out = Command::new("lp")
+        .args(lp_args(job, pdf)?)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    let said = String::from_utf8_lossy(&out.stdout);
+    Ok(said.split_whitespace().skip_while(|w| *w != "is").nth(1).unwrap_or_default().to_string())
+}
+
+/// `fili-preview print [--title TITLE] [--app APP_ID] [--remove] FILE`: the job the Print panel opens with, as JSON
+/// {path, title, app, remove}. --remove: the file was written only to be printed (fili-print), Épreuve removes it once
+/// printed or cancelled.
+pub fn job_from_args(args: &[String]) -> Result<Value, String> {
+    let (mut title, mut app, mut remove, mut path) = (String::new(), String::new(), false, None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--title" => title = it.next().cloned().ok_or("--title needs a text")?,
+            "--app" => app = it.next().cloned().ok_or("--app needs an app id")?,
+            "--remove" => remove = true,
+            f if f.starts_with("--") => return Err(format!("unknown option {f}")),
+            f => path = Some(f.to_string()),
+        }
+    }
+    let path = path.ok_or("usage: fili-preview print [--title TITLE] [--app APP_ID] [--remove] FILE")?;
+    let path = crate::files_of(&[path]).remove(0);
+    if !Path::new(&path).is_file() {
+        return Err(format!("no such file: {path}"));
+    }
+    if title.is_empty() {
+        title = Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    }
+    Ok(json!({ "path": path, "title": title, "app": app, "remove": remove }))
+}
+
+/// A file handed with --remove is removed only from the folders print files are written in (never a user's file by mistake)
+pub fn discard(path: &str) {
+    let p = Path::new(path);
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(std::path::PathBuf::from);
+    let places = [runtime.map(|r| r.join("filigrane/print")), Some(crate::bridge::app_state_dir().join("tmp"))];
+    if places.iter().flatten().any(|d| p.starts_with(d)) && !path.contains("/../") {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// A file to print as a PDF laid out on `paper` (`landscape` turned): a PDF stays as it is (Ok(None)); HTML, EPUB and the
+/// other reflowable documents are laid out on the page; text, Markdown, code and tables like Épreuve prints them;
+/// pictures MuPDF reads fill one page. Ok(Some(dest)) once written.
+pub fn prepare(path: &Path, paper: &str, landscape: bool, dest: &str) -> Result<Option<String>, String> {
+    let kind = crate::doc::kind_of(path).ok_or_else(|| tr("This document cannot be printed").to_string())?;
+    let is_pdf = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    if kind == Kind::Paged && is_pdf {
+        return Ok(None);
+    }
+    let (w, h) = paper_size(paper, landscape);
+    let id = u32::MAX / 2 + NEXT.fetch_add(1, Ordering::Relaxed);
+    let file = path.display().to_string();
+    let dest = dest.to_string();
+    let r = match kind {
+        Kind::Paged | Kind::Image => engine::call(move |mu| {
+            mu.open(id, &file)?;
+            let r = mu.relayout(id, w, h, crate::printable::PAGE.2).and_then(|_| mu.write_pdf(id, &dest));
+            mu.close(id);
+            r.map(|_| dest)
+        }),
+        _ => {
+            // A web page (what the applications hand over) is laid out as such; any other text first becomes a page
+            let is_html = path.extension().is_some_and(|e| ["html", "htm", "xhtml"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+            let html = if is_html {
+                std::fs::read_to_string(path).map_err(|e| e.to_string())?
+            } else {
+                let content = crate::text::load(path, kind)?;
+                crate::printable::html(kind, &content, path)?
+            };
+            let dir = path.parent().map_or_else(|| ".".to_string(), |p| p.display().to_string());
+            engine::call(move |mu| {
+                mu.open_html(id, &html, &dir, (w, h, crate::printable::PAGE.2))?;
+                let r = mu.write_pdf(id, &dest);
+                mu.close(id);
+                r.map(|_| dest)
+            })
+        }
+    };
+    r.map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DELL: &str = "Quality/Printing Quality: draft *normal\n\
+ColorMode/Color Mode: Color *Monochrome\n\
+PageSize/Page Size: Custom.WIDTHxHEIGHT Letter *A4 B5jis Env10\n\
+Copies/Copies: *1 2 3\n";
+
+    const IPP: &str = "PageSize/Media Size: *iso_a4_210x297mm na_letter_8.5x11in\n\
+sides/2-Sided Printing: *one-sided two-sided-long-edge two-sided-short-edge\n\
+print-color-mode/Color Mode: monochrome *color\n";
+
+    #[test]
+    fn reads_a_ppd_driver() {
+        let o = options_of(DELL);
+        assert_eq!(o["paper"]["key"], "PageSize");
+        assert_eq!(o["paper"]["default"], "A4");
+        let labels: Vec<_> =
+            o["paper"]["choices"].as_array().unwrap().iter().map(|c| c["label"].as_str().unwrap().to_string()).collect();
+        assert_eq!(labels, ["US Letter", "A4", "B5 (JIS)", "Envelope 10"]);
+        assert_eq!(o["colour"], json!({ "key": "ColorMode", "colour": "Color", "grey": "Monochrome", "default": "grey" }));
+        assert!(o["duplex"].is_null());
+    }
+
+    #[test]
+    fn reads_a_driverless_printer() {
+        let o = options_of(IPP);
+        assert_eq!(o["duplex"]["key"], "sides");
+        assert_eq!(o["duplex"]["long"], "two-sided-long-edge");
+        assert_eq!(o["duplex"]["default"], "off");
+        assert_eq!(o["colour"]["default"], "colour");
+        assert_eq!(o["colour"]["grey"], "monochrome");
+        assert_eq!(paper_size("iso_a4_210x297mm", true), (842.0, 595.0));
+        assert_eq!(paper_size("Unknown", false), (595.0, 842.0));
+    }
+
+    #[test]
+    fn printer_states() {
+        let s =
+            states("printer A is idle.  enabled since x\nprinter B disabled since y -\nprinter C now printing C-3.  enabled\n");
+        assert_eq!(s, [("A".to_string(), "idle"), ("B".to_string(), "stopped"), ("C".to_string(), "printing")]);
+    }
+
+    #[test]
+    fn pages() {
+        assert_eq!(page_ranges(" 1-3, 5 ").as_deref(), Some("1-3,5"));
+        for bad in ["", "0", "3-1", "a", "1--2", "1,", "-2"] {
+            assert_eq!(page_ranges(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn job_arguments() {
+        let dir = std::env::temp_dir().join(format!("ep-print-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("mail.html");
+        std::fs::write(&f, "<p>x</p>").unwrap();
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let j = job_from_args(&a(&["--title", "Hello", "--app", "fili-mail", "--remove", f.to_str().unwrap()])).unwrap();
+        assert_eq!(j, json!({ "path": f.to_str().unwrap(), "title": "Hello", "app": "fili-mail", "remove": true }));
+        assert_eq!(job_from_args(&a(&[f.to_str().unwrap()])).unwrap()["title"], "mail.html");
+        assert!(job_from_args(&a(&["--title"])).is_err());
+        assert!(job_from_args(&a(&["/nope/x.pdf"])).is_err());
+        // Not a print folder: kept
+        discard(f.to_str().unwrap());
+        assert!(f.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn lp_arguments() {
+        let job = json!({ "printer": "Dell", "copies": 2, "pages": "1-2", "title": "Note",
+            "options": { "PageSize": "A4", "ColorMode": "Monochrome", "bad key": "x", "Duplex": "" } });
+        assert_eq!(
+            lp_args(&job, "/t/a.pdf").unwrap().join(" "),
+            "-d Dell -n 2 -o collate=true -P 1-2 -t Note -o ColorMode=Monochrome -o PageSize=A4 -- /t/a.pdf"
+        );
+        assert!(lp_args(&json!({ "printer": "" }), "a").is_err());
+        assert!(lp_args(&json!({ "printer": "D", "pages": "x" }), "a").is_err());
+    }
+}

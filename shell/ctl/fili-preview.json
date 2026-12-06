@@ -28,6 +28,12 @@
       "reads": false
     },
     {
+      "verb": "print",
+      "args": "JSON",
+      "summary": "Open the Print panel for a file: {path, title, app, remove}; the user chooses and prints",
+      "reads": false
+    },
+    {
       "verb": "page",
       "args": "N",
       "summary": "Show page N (1-based) of the current document",

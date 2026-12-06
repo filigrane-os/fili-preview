@@ -145,9 +145,38 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "tempFile"]
         fn temp_file(self: &Fili, ext: &QString) -> QString;
-        // Prints a file with CUPS (`lp`); empty answer when it was sent, else the error
+        // The Print panel: the printers and what their drivers offer (JSON, see printing::printers)
         #[qinvokable]
-        fn print(self: &Fili, path: &QString, copies: i32) -> QString;
+        fn printers(self: &Fili) -> QString;
+        // A file as the PDF that goes to the printer, laid out on `paper` (turned when `landscape`):
+        // {ok, pdf, laid_out, error}; a PDF stays as it is (laid_out false)
+        #[qinvokable]
+        #[cxx_name = "printPrepare"]
+        fn print_prepare(self: &Fili, path: &QString, paper: &QString, landscape: bool) -> QString;
+        // Sends a PDF with `lp`: job = {printer, copies, pages, title, options}; answer {ok, job, error}
+        #[qinvokable]
+        #[cxx_name = "printSend"]
+        fn print_send(self: &Fili, pdf: &QString, job: &QString) -> QString;
+        // The print job Épreuve was started for (`fili-preview print`), JSON or ""
+        #[qinvokable]
+        #[cxx_name = "startPrintJob"]
+        fn start_print_job(self: &Fili) -> QString;
+        // Save as PDF… of the Print panel: a copy of the PDF that would be printed; "" or the error
+        #[qinvokable]
+        #[cxx_name = "printSave"]
+        fn print_save(self: &Fili, pdf: &QString, dest: &QString) -> QString;
+        // A desktop notification (notify-send), for a window that closes right after (started only to print)
+        #[qinvokable]
+        #[cxx_name = "desktopNotify"]
+        fn desktop_notify(self: &Fili, text: &QString);
+        // The home folder
+        #[qinvokable]
+        #[cxx_name = "home"]
+        fn home_dir(self: &Fili) -> QString;
+        // Removes a file written only to be printed (only in the print folders)
+        #[qinvokable]
+        #[cxx_name = "discardPrintFile"]
+        fn discard_print_file(self: &Fili, path: &QString);
         // The context of the window for the assistant ($XDG_RUNTIME_DIR/fili/context/<pid>.json); "" removes it
         #[qinvokable]
         #[cxx_name = "publishContext"]
@@ -1049,6 +1078,9 @@ impl qobject::Fili {
     }
 
     pub fn start_files(&self) -> QString {
+        if std::env::var_os("FILI_PREVIEW_PRINT_JOB").is_some() {
+            return QString::from("[]");
+        }
         QString::from(&serde_json::to_string(&crate::files_of(&args())).unwrap())
     }
 
@@ -1102,8 +1134,54 @@ impl qobject::Fili {
         QString::from(&files::temp_file(&app_state_dir().join("tmp"), &ext.to_string()).display().to_string())
     }
 
-    pub fn print(&self, path: &QString, copies: i32) -> QString {
-        QString::from(&files::print(Path::new(&path.to_string()), copies.max(1)).err().unwrap_or_default())
+    pub fn printers(&self) -> QString {
+        QString::from(&crate::printing::printers().to_string())
+    }
+
+    pub fn print_prepare(&self, path: &QString, paper: &QString, landscape: bool) -> QString {
+        let path = path.to_string();
+        let dest = files::temp_file(&app_state_dir().join("tmp"), "pdf").display().to_string();
+        let answer = match crate::printing::prepare(Path::new(&path), &paper.to_string(), landscape, &dest) {
+            Ok(Some(pdf)) => serde_json::json!({ "ok": true, "pdf": pdf, "laid_out": true }),
+            Ok(None) => serde_json::json!({ "ok": true, "pdf": path, "laid_out": false }),
+            Err(e) => serde_json::json!({ "ok": false, "error": e }),
+        };
+        QString::from(&answer.to_string())
+    }
+
+    pub fn print_send(&self, pdf: &QString, job: &QString) -> QString {
+        let job: serde_json::Value = serde_json::from_str(&job.to_string()).unwrap_or_default();
+        let answer = match crate::printing::send(&job, &pdf.to_string()) {
+            Ok(id) => serde_json::json!({ "ok": true, "job": id }),
+            Err(e) => serde_json::json!({ "ok": false, "error": e }),
+        };
+        QString::from(&answer.to_string())
+    }
+
+    pub fn start_print_job(&self) -> QString {
+        QString::from(&std::env::var("FILI_PREVIEW_PRINT_JOB").unwrap_or_default())
+    }
+
+    pub fn print_save(&self, pdf: &QString, dest: &QString) -> QString {
+        let (pdf, dest) = (pdf.to_string(), dest.to_string());
+        QString::from(&std::fs::copy(&pdf, &dest).err().map(|e| format!("{dest}: {e}")).unwrap_or_default())
+    }
+
+    pub fn desktop_notify(&self, text: &QString) {
+        if files::program_exists("notify-send") {
+            let _ = std::process::Command::new("notify-send")
+                .args(["-a", "Épreuve", "-i", "fili-preview", &text.to_string()])
+                .stdin(std::process::Stdio::null())
+                .spawn();
+        }
+    }
+
+    pub fn home_dir(&self) -> QString {
+        QString::from(&home())
+    }
+
+    pub fn discard_print_file(&self, path: &QString) {
+        crate::printing::discard(&path.to_string());
     }
 
     pub fn publish_context(&self, json: &QString) {

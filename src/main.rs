@@ -14,6 +14,7 @@ mod inspect;
 mod logs;
 mod ocr;
 mod printable;
+mod printing;
 mod reduce;
 mod save;
 mod table;
@@ -25,7 +26,8 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
 const USAGE: &str = "Usage: fili-preview [--no-header] [--no-footer] [--clipboard | --shot] [--new-window] [FILE...]   open files (the clipboard picture, a new screenshot) in Épreuve
        fili-preview --reduce MB FILE [DEST]   a copy of a PDF or picture under MB megabytes (default DEST: \"FILE (reduced)\")
-       fili-preview ctl [--pid PID] open FILE | action NAME [ARG] | state | actions | page N | zoom VALUE | search TEXT | text [FROM [TO]] | compare MODE [PAGE] | grab FILE";
+       fili-preview print [--title TITLE] [--app APP_ID] [--remove] FILE   the Print panel for a file (PDF, HTML, picture, text)
+       fili-preview ctl [--pid PID] open FILE | print JSON | action NAME [ARG] | state | actions | page N | zoom VALUE | search TEXT | text [FROM [TO]] | compare MODE [PAGE] | grab FILE";
 
 /// The files of the command line (absolute paths), without the options
 pub fn files_of(args: &[String]) -> Vec<String> {
@@ -84,9 +86,30 @@ fn main() {
         }
         _ => {}
     }
+    // print: the Print panel for one file, in the open window or in a new one started for it
+    if args.first().is_some_and(|a| a == "print") {
+        let job = match printing::job_from_args(&args[1..]) {
+            Ok(j) => j,
+            Err(e) => {
+                eprintln!("fili-preview print: {e}");
+                std::process::exit(2);
+            }
+        };
+        if let Some(pid) = ctl::windows().first().copied() {
+            // Handed when the window took it (a panel already open there: this job gets its own window)
+            if ctl::client(&["--pid".into(), pid.to_string(), "print".into(), job.to_string()])
+                .is_ok_and(|a| a.contains("\"ok\":true"))
+            {
+                window::focus_pid(pid);
+                return;
+            }
+        }
+        // SAFETY: nothing else runs yet (single thread, before Qt starts)
+        unsafe { std::env::set_var("FILI_PREVIEW_PRINT_JOB", job.to_string()) };
+    }
     // One window: a second launch hands its files to the open one and brings it to the front (--new-window: a tab moved out
     // of the window becomes its own window)
-    if let Some(pid) = ctl::windows().first().copied().filter(|_| !args.iter().any(|a| a == "--new-window")) {
+    if let Some(pid) = ctl::windows().first().copied().filter(|_| !args.iter().any(|a| a == "--new-window" || a == "print")) {
         let mut handed = true;
         for f in files_of(&args) {
             handed &= ctl::client(&["--pid".into(), pid.to_string(), "open".into(), f]).is_ok();
