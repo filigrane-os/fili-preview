@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.0
+
+- Print panel (*File > Print…*, Ctrl+P): printer with its state, copies, pages (all or a list like `1-3, 5`), paper,
+  orientation, two-sided and colour when the printer offers them, a preview of the real pages, and *Save as PDF…*.
+  The last choices are kept per application.
+- `fili-preview print [--title TITLE] [--app APP_ID] [--remove] FILE` and `ctl print JSON` open the panel for any PDF,
+  HTML page, picture or text file: other applications print through it (HTML is laid out on the chosen paper by MuPDF).
+
 ## 1.5.0
 
 - *Print* and *Export as PDF* work for every document: text, Markdown (tables, local pictures), highlighted code, CSV / TSV
