@@ -322,7 +322,7 @@ ApplicationWindow {
         "paste-new": { on: () => true, run: () => win.pasteNew() },
         "close-tab": { on: () => win.tab !== null, run: () => win.closeTab(win.current, false) },
         "close": { on: () => true, run: () => win.quit() },
-        "print": { on: () => win.view !== null, run: () => win.printDoc() },
+        "print": { on: () => win.doc !== null && !printPanel.visible, run: () => win.printDoc() },
         // Share sheet of the kit (fili-share): Facteur, Conversations, Bluetooth, LocalSend; the edits are saved first
         "share": { on: () => win.doc !== null && win.canShare, run: () => (win.dirty || win.tab.clipboard) ? win.saveCurrent(() => shareSheet.open([win.doc.path])) : shareSheet.open([win.doc.path]) },
         "export-pdf": { on: () => win.view !== null, run: () => win.exportAs("pdf") },
@@ -445,6 +445,8 @@ ApplicationWindow {
                 answer = Object.assign({ ok: true }, win.stateJson());
             else if (verb === "open")
                 answer = win.openFile(arg, false) ? { ok: true } : { ok: false, error: "cannot open: " + arg };
+            else if (verb === "print")
+                answer = win.printJob(arg, false);
             else if (verb === "page") {
                 const n = parseInt(arg);
                 if (!win.hasPages || isNaN(n) || n < 1 || n > win.doc.pageCount)
@@ -505,7 +507,7 @@ ApplicationWindow {
             } else
                 answer = { ok: false, error: "unknown command: " + verb };
             Fili.reply(id, JSON.stringify(answer));
-            if (verb === "open" && answer.ok)
+            if ((verb === "open" || verb === "print") && answer.ok)
                 win.requestActivate();
         }
     }
@@ -657,17 +659,28 @@ ApplicationWindow {
         view.applyStartZoom();
         Fili.remember(path, 0);
     }
+    // Print…: the Print panel over the window. The file itself when the panel can lay it out (a saved document, text,
+    // Markdown, code, a table: on the paper chosen); else what the window shows written as a PDF first (edits, marks, pictures)
     function printDoc() {
-        if (doc.kind === "paged" && doc.pdf && !doc.dirty) {
-            sendToPrinter(doc.path);
+        const k = doc.kind;
+        const job = { path: doc.path, title: doc.title, app: "fili-preview", remove: false };
+        if (doc.path !== "" && ((k === "paged" && !doc.dirty) || ["text", "markdown", "code", "table", "font"].includes(k))) {
+            printPanel.start(job, false);
             return;
         }
         const path = Fili.tempFile("pdf");
-        writePdf(path, err => err === "" ? sendToPrinter(path) : notify(err, true));
+        writePdf(path, err => err === "" ? printPanel.start(Object.assign(job, { path: path, remove: true }), false) : notify(err, true));
     }
-    function sendToPrinter(path) {
-        const err = Fili.print(path, 1);
-        notify(err === "" ? Fili.tr("Sent to the printer") : err, err !== "");
+    // A job handed by `fili-preview print` (fili-print): another application's page; busy while a panel is open
+    function printJob(json, quitAfter) {
+        if (printPanel.visible)
+            return { ok: false, error: "a print is under way" };
+        let job;
+        try { job = JSON.parse(json); } catch (e) { return { ok: false, error: "print JSON" }; }
+        if (!job.path || !Fili.exists(job.path))
+            return { ok: false, error: "no such file: " + job.path };
+        printPanel.start(job, quitAfter);
+        return { ok: true };
     }
     // The current document as a PDF, then done(error). A picture with marks, or one MuPDF cannot read (AVIF, HEIC, JPEG XL),
     // goes through the picture as the window draws it
@@ -2624,9 +2637,25 @@ ApplicationWindow {
     function hideTip(owner) { tooltip.hide(owner); }
     FiliTooltip { id: tooltip }
 
+    // The Print panel; a window started only to print closes once the job is sent or cancelled
+    PrintPanel {
+        id: printPanel
+        parent: frame
+        onFinished: (sent, message, error) => {
+            if (quitAfter && win.tabs.length === 0) {
+                if (message !== "")
+                    Fili.desktopNotify(message);
+                Qt.quit();
+            } else if (message !== "")
+                win.notify(message, error);
+        }
+    }
+
     Component.onCompleted: {
         for (const f of JSON.parse(Fili.startFiles()))
             openFile(f, false);
+        if (Fili.startPrintJob() !== "")
+            printJob(Fili.startPrintJob(), true);
         if (Fili.startClipboard())
             pasteNew();
         contextTimer.restart();

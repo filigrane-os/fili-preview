@@ -10,7 +10,7 @@ pictures (PNG, JPEG, animated GIF and WebP, TIFF, AVIF, HEIC, JPEG XL, SVG…), 
 - Continuous, two-page or single-page reading; fit width, fit page, actual size, Ctrl+wheel and pinch zoom around the pointer;
   big zooms draw only the visible tile sharp.
 - Search with every place found highlighted (case and accents ignored), text selection and copy, links, outline, bookmarks,
-  slideshow (F5), printing (CUPS) and export as PDF of every file it shows (text, code and tables laid out on A4).
+  slideshow (F5), a print panel (printer, copies, pages, paper, two-sided, colour; also for other applications: `fili-preview print FILE`) and export as PDF of every file it shows (text, code and tables laid out on A4).
 - **Live reload**: a file rewritten on disk (a LaTeX build, a scan, a script) reloads in place, page and zoom kept.
 - **Inspector** (Ctrl+I): what a file says about whoever made it (GPS position of a photo, author, camera serial number,
   software), and *Export without Metadata*.
@@ -64,6 +64,7 @@ Measured on each release (release build, window open and idle, CPU averaged over
 | 1.1.1 | 108 MB | 184 MB | 0 % |
 | 1.4.1 (offscreen) | 86 MB | 122 MB | 0 % |
 | 1.5.0 (offscreen) | 86 MB | 122 MB | 0 % |
+| 1.6.0 (offscreen) | 91 MB | 111 MB | 0 % |
 
 The *offscreen* rows are measured without a screen, the PDF fitted to the window: compare them with each other only.
 

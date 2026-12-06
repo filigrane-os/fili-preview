@@ -1,4 +1,4 @@
-// Files and the desktop around Épreuve: URLs, the pictures of a folder, the clipboard (wl-clipboard), printing (CUPS `lp`), the
+// Files and the desktop around Épreuve: URLs, the pictures of a folder, the clipboard (wl-clipboard), the
 // recent files and last pages, temporary exports, and the context file the assistant reads (docs/api.md of Filigrane).
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -147,22 +147,6 @@ pub fn temp_file(dir: &Path, ext: &str) -> PathBuf {
         }
         n += 1;
     }
-}
-
-/// Sends a file to the default printer with CUPS; Err with what `lp` said
-pub fn print(path: &Path, copies: i32) -> Result<(), String> {
-    if !program_exists("lp") {
-        return Err(crate::i18n::tr("Printing needs CUPS (the lp command)").to_string());
-    }
-    let out = Command::new("lp")
-        .arg("-n")
-        .arg(copies.to_string())
-        .arg("--")
-        .arg(path)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| e.to_string())?;
-    if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).trim().to_string()) }
 }
 
 // ---- Context for the assistant ---------------------------------------------------------------------------------------

@@ -18,6 +18,7 @@ fn main() {
         QmlModule::new("Fili.Epreuve")
             .qml_files([
                 "qml/Main.qml",
+                "qml/PrintPanel.qml",
                 "qml/TabView.qml",
                 "qml/DocView.qml",
                 "qml/ImageView.qml",
