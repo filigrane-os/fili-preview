@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.0
+
+- Share: the share sheet offers the applications that receive files (Facteur, Conversations) next to Bluetooth and
+  LocalSend.
+
 ## 1.8.0
 
 - Print: several files make one job (fili-preview print FILE...)
