@@ -26,7 +26,7 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
 const USAGE: &str = "Usage: fili-preview [--no-header] [--no-footer] [--clipboard | --shot] [--new-window] [FILE...]   open files (the clipboard picture, a new screenshot) in Épreuve
        fili-preview --reduce MB FILE [DEST]   a copy of a PDF or picture under MB megabytes (default DEST: \"FILE (reduced)\")
-       fili-preview print [--title TITLE] [--app APP_ID] [--remove] FILE   the Print panel for a file (PDF, HTML, picture, text)
+       fili-preview print [--title TITLE] [--app APP_ID] [--remove] FILE...   the Print panel for files (PDF, HTML, picture, text), one job
        fili-preview ctl [--pid PID] open FILE | print JSON | action NAME [ARG] | state | actions | page N | zoom VALUE | search TEXT | text [FROM [TO]] | compare MODE [PAGE] | grab FILE";
 
 /// The files of the command line (absolute paths), without the options

@@ -1139,11 +1139,13 @@ impl qobject::Fili {
     }
 
     pub fn print_prepare(&self, path: &QString, paper: &QString, landscape: bool) -> QString {
+        // One path, or several (one per line: the files of one job, printed one after the other)
         let path = path.to_string();
+        let files: Vec<std::path::PathBuf> = path.lines().filter(|l| !l.is_empty()).map(std::path::PathBuf::from).collect();
         let dest = files::temp_file(&app_state_dir().join("tmp"), "pdf").display().to_string();
-        let answer = match crate::printing::prepare(Path::new(&path), &paper.to_string(), landscape, &dest) {
+        let answer = match crate::printing::prepare_all(&files, &paper.to_string(), landscape, &dest) {
             Ok(Some(pdf)) => serde_json::json!({ "ok": true, "pdf": pdf, "laid_out": true }),
-            Ok(None) => serde_json::json!({ "ok": true, "pdf": path, "laid_out": false }),
+            Ok(None) => serde_json::json!({ "ok": true, "pdf": path.lines().next().unwrap_or_default(), "laid_out": false }),
             Err(e) => serde_json::json!({ "ok": false, "error": e }),
         };
         QString::from(&answer.to_string())

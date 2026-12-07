@@ -15,7 +15,7 @@ FiliDialog {
     confirmLabel: Fili.tr("Print")
     confirmEnabled: ready && printer !== null && !busy && !copiesField.error && (allPages || /^\s*[0-9]+(\s*-\s*[0-9]+)?(\s*,\s*[0-9]+(\s*-\s*[0-9]+)?)*\s*$/.test(rangeField.text))
 
-    // What prints: {path, title, app, remove}; quitAfter: Épreuve was started only for this job
+    // What prints: {path, title, app, remove} (+ paths: several files, one job); quitAfter: Épreuve was started only for this job
     property var job: null
     property bool quitAfter: false
     signal finished(bool sent, string message, bool error)
@@ -77,7 +77,7 @@ FiliDialog {
     function prepare() {
         ready = false;
         dropPreview();
-        const r = JSON.parse(Fili.printPrepare(job.path, paper, landscape));
+        const r = JSON.parse(Fili.printPrepare(job.paths ? job.paths.join("\n") : job.path, paper, landscape));
         if (!r.ok) {
             problem = r.error;
             return;
@@ -113,7 +113,8 @@ FiliDialog {
     function finish(sent, message, error) {
         dropPreview();
         if (job && job.remove)
-            Fili.discardPrintFile(job.path);
+            for (const f of job.paths || [job.path])
+                Fili.discardPrintFile(f);
         finished(sent, message, error);
         job = null;
     }

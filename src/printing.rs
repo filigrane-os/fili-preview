@@ -221,11 +221,11 @@ pub fn send(job: &Value, pdf: &str) -> Result<String, String> {
     Ok(said.split_whitespace().skip_while(|w| *w != "is").nth(1).unwrap_or_default().to_string())
 }
 
-/// `fili-preview print [--title TITLE] [--app APP_ID] [--remove] FILE`: the job the Print panel opens with, as JSON
-/// {path, title, app, remove}. --remove: the file was written only to be printed (fili-print), Épreuve removes it once
+/// `fili-preview print [--title TITLE] [--app APP_ID] [--remove] FILE...`: the job the Print panel opens with, as JSON
+/// {path, title, app, remove} (+ paths when there are several files). --remove: the file was written only to be printed (fili-print), Épreuve removes it once
 /// printed or cancelled.
 pub fn job_from_args(args: &[String]) -> Result<Value, String> {
-    let (mut title, mut app, mut remove, mut path) = (String::new(), String::new(), false, None);
+    let (mut title, mut app, mut remove, mut paths) = (String::new(), String::new(), false, Vec::new());
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -233,18 +233,29 @@ pub fn job_from_args(args: &[String]) -> Result<Value, String> {
             "--app" => app = it.next().cloned().ok_or("--app needs an app id")?,
             "--remove" => remove = true,
             f if f.starts_with("--") => return Err(format!("unknown option {f}")),
-            f => path = Some(f.to_string()),
+            f => paths.push(f.to_string()),
         }
     }
-    let path = path.ok_or("usage: fili-preview print [--title TITLE] [--app APP_ID] [--remove] FILE")?;
-    let path = crate::files_of(&[path]).remove(0);
-    if !Path::new(&path).is_file() {
-        return Err(format!("no such file: {path}"));
+    if paths.is_empty() {
+        return Err("usage: fili-preview print [--title TITLE] [--app APP_ID] [--remove] FILE...".into());
     }
+    let paths = crate::files_of(&paths);
+    if let Some(missing) = paths.iter().find(|p| !Path::new(p).is_file()) {
+        return Err(format!("no such file: {missing}"));
+    }
+    let name = |p: &str| Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if title.is_empty() {
-        title = Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        title = name(&paths[0]);
+        if paths.len() > 1 {
+            title = format!("{title} +{}", paths.len() - 1);
+        }
     }
-    Ok(json!({ "path": path, "title": title, "app": app, "remove": remove }))
+    // Several files make one job: one panel, one printer choice, the files one after the other on the paper
+    let mut job = json!({ "path": paths[0], "title": title, "app": app, "remove": remove });
+    if paths.len() > 1 {
+        job["paths"] = json!(paths);
+    }
+    Ok(job)
 }
 
 /// A file handed with --remove is removed only from the folders print files are written in (never a user's file by mistake)
@@ -298,6 +309,50 @@ pub fn prepare(path: &Path, paper: &str, landscape: bool, dest: &str) -> Result<
         }
     };
     r.map(Some)
+}
+
+/// Several files as one PDF, one after the other (each laid out like `prepare` does): the first PDF opened, the pages of the
+/// others copied after them. A single file goes through `prepare` unchanged.
+pub fn prepare_all(paths: &[std::path::PathBuf], paper: &str, landscape: bool, dest: &str) -> Result<Option<String>, String> {
+    if let [one] = paths {
+        return prepare(one, paper, landscape, dest);
+    }
+    let mut pieces: Vec<(String, bool)> = Vec::new();
+    let made = (|| {
+        for (i, p) in paths.iter().enumerate() {
+            let piece = format!("{dest}.{i}.pdf");
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            match prepare(p, paper, landscape, &piece).map_err(|e| format!("{name}: {e}"))? {
+                Some(pdf) => pieces.push((pdf, true)),
+                None => pieces.push((p.display().to_string(), false)),
+            }
+        }
+        let (first, rest) = (pieces[0].0.clone(), pieces[1..].iter().map(|(p, _)| p.clone()).collect::<Vec<_>>());
+        let id = u32::MAX / 2 + NEXT.fetch_add(1, Ordering::Relaxed);
+        let out = dest.to_string();
+        engine::call(move |mu| {
+            mu.open(id, &first)?;
+            let r = (|| {
+                for (k, other) in rest.iter().enumerate() {
+                    let tmp = id - 1 - k as u32;
+                    mu.open(tmp, other)?;
+                    let n = mu.count(tmp);
+                    let copied = n.and_then(|n| (0..n).try_for_each(|i| mu.copy_page(id, -1, tmp, i)));
+                    mu.close(tmp);
+                    copied?;
+                }
+                mu.write_pdf(id, &out)
+            })();
+            mu.close(id);
+            r.map(|_| out)
+        })
+    })();
+    for (p, ours) in &pieces {
+        if *ours {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+    made.map(Some)
 }
 
 #[cfg(test)]
@@ -361,12 +416,46 @@ print-color-mode/Color Mode: monochrome *color\n";
         let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let j = job_from_args(&a(&["--title", "Hello", "--app", "fili-mail", "--remove", f.to_str().unwrap()])).unwrap();
         assert_eq!(j, json!({ "path": f.to_str().unwrap(), "title": "Hello", "app": "fili-mail", "remove": true }));
+        // Several files: one job, the first as `path`, all in `paths`, the title says how many more
+        let g = dir.join("b.html");
+        std::fs::write(&g, "<p>y</p>").unwrap();
+        let many = job_from_args(&a(&["--app", "fili-file", f.to_str().unwrap(), g.to_str().unwrap()])).unwrap();
+        assert_eq!(many["path"], f.to_str().unwrap());
+        assert_eq!(many["paths"], json!([f.to_str().unwrap(), g.to_str().unwrap()]));
+        assert_eq!(many["title"], "mail.html +1");
+        assert!(job_from_args(&a(&[f.to_str().unwrap(), "/nope/x.pdf"])).is_err());
+        assert!(job_from_args(&a(&["--title", "x"])).is_err());
         assert_eq!(job_from_args(&a(&[f.to_str().unwrap()])).unwrap()["title"], "mail.html");
         assert!(job_from_args(&a(&["--title"])).is_err());
         assert!(job_from_args(&a(&["/nope/x.pdf"])).is_err());
         // Not a print folder: kept
         discard(f.to_str().unwrap());
         assert!(f.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn several_files_make_one_pdf_in_order() {
+        let dir = std::env::temp_dir().join(format!("ep-merge-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.html"), dir.join("b.html"));
+        std::fs::write(&a, "<p>first</p>").unwrap();
+        std::fs::write(&b, "<p>second</p>").unwrap();
+        let pages = |files: &[std::path::PathBuf], name: &str| -> i32 {
+            let out = dir.join(name).display().to_string();
+            prepare_all(files, "A4", false, &out).unwrap().unwrap();
+            engine::call(move |mu| {
+                mu.open(7, &out)?;
+                let n = mu.count(7);
+                mu.close(7);
+                n
+            })
+            .unwrap()
+        };
+        assert_eq!(pages(&[a.clone()], "one.pdf"), 1);
+        assert_eq!(pages(&[a, b], "two.pdf"), 2);
+        // No piece is left behind
+        assert!(std::fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().contains(".0.pdf")));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
