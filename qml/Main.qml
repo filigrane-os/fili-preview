@@ -677,8 +677,9 @@ ApplicationWindow {
             return { ok: false, error: "a print is under way" };
         let job;
         try { job = JSON.parse(json); } catch (e) { return { ok: false, error: "print JSON" }; }
-        if (!job.path || !Fili.exists(job.path))
-            return { ok: false, error: "no such file: " + job.path };
+        for (const f of job.paths || [job.path])
+            if (!f || !Fili.exists(f))
+                return { ok: false, error: "no such file: " + f };
         printPanel.start(job, quitAfter);
         return { ok: true };
     }
