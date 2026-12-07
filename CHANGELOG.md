@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0
+
+- A Minimize button in the header (fili-ui 0.24.0): the window is put aside in the taskbar and comes back to its place (`fili-window`).
+
 ## 1.6.0
 
 - Print panel (*File > Print…*, Ctrl+P): printer with its state, copies, pages (all or a list like `1-3, 5`), paper,
