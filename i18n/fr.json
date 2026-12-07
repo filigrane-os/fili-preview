@@ -385,5 +385,7 @@
   "Grey": "Gris",
   "Printing needs CUPS: sudo xbps-install cups cups-filters, then enable its service. Save as PDF works without it.": "L’impression demande CUPS : sudo xbps-install cups cups-filters, puis activer son service. « Enregistrer en PDF » marche sans.",
   "No printer is set up: add one at http://localhost:631 (CUPS). Save as PDF works without it.": "Aucune imprimante n’est configurée : en ajouter une sur http://localhost:631 (CUPS). « Enregistrer en PDF » marche sans.",
-  "This printer is stopped: the job will wait until it is started again.": "Cette imprimante est arrêtée : le travail attendra qu’elle redémarre."
+  "This printer is stopped: the job will wait until it is started again.": "Cette imprimante est arrêtée : le travail attendra qu’elle redémarre.",
+  "%1 opens with the selection.": "%1 s’ouvre avec la sélection.",
+  "Nothing to choose in %1 yet.": "Rien à choisir dans %1 pour l’instant."
 }
