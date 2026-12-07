@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.0
+
+- Print: several files make one job (fili-preview print FILE...)
+
 ## 1.7.0
 
 - A Minimize button in the header (fili-ui 0.24.0): the window is put aside in the taskbar and comes back to its place (`fili-window`).
