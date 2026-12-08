@@ -32,10 +32,29 @@ pictures (PNG, JPEG, animated GIF and WebP, TIFF, AVIF, HEIC, JPEG XL, SVG…), 
   another tab. Undo / Redo; saving goes through one `fili-tx` transaction (`fili-tx undo` gives the original back).
 - **Screenshots**: `fili-preview --shot` runs niri's screenshot tool and opens the picture with the Markup bar (Ctrl+C copies
   it back marked up, Ctrl+S saves it in the screenshot folder); `--clipboard` opens the picture already on the clipboard.
+- **Share** the document (Facteur, Conversations, Bluetooth, LocalSend); **Show in Casier**; **New from Clipboard**.
+- **Export**: as PDF, as another picture format, without metadata. A password-protected PDF is unlocked in the window; a
+  redaction is applied at once and checked; RAW photos are read only; the separator of a CSV can be chosen; Ctrl+drag selects
+  a block of text.
+- **Printing for the whole desktop**: `fili-preview print [--title T] [--app ID] [--remove] FILE...` shows the print panel,
+  several files being one job; Casier, Facteur and Agenda print through it.
 - One window: `fili-preview FILE` hands the file to the window already open.
 - Commands for the bar menu, scripts and the assistant: `fili-preview ctl [--pid PID] open FILE | page N | zoom VALUE |
   search TEXT | text [FROM [TO]] | state | actions | action NAME | grab FILE`.
 - Settings (optional): `~/.config/filigrane/fili-preview.toml` (Settings… writes a commented one).
+
+## On the Filigrane desktop
+
+- The whole menu of the window, shortcuts included, in the global menu of the fili-bar.
+- **`ctl`**: `fili-preview ctl …` drives the open window with named commands, listed in `shell/ctl/` (`fili-api show fili-preview`) and
+  checked against the code by the CI. Scripts and the assistant call a command by its name instead of reading screenshots or
+  simulating keystrokes: faster, more reliable, and far fewer tokens.
+- **Lia** (optional): the button of the header, "Ask Lia…" in the menu or Mod+Ctrl+Y opens a session scoped to this
+  application, which already knows its commands.
+- Named themes, light, dark and accent followed live; header and status bar can be hidden; window buttons, window actions
+  panel and Minimize.
+- Debug panel (Ctrl+Shift+L) and log; a real bug becomes an incident (nothing is reported without your agreement).
+- About card, French translation, optional settings in `~/.config/filigrane/fili-preview.toml`.
 
 ## Build
 
