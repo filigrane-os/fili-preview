@@ -1128,6 +1128,64 @@ ApplicationWindow {
     property var recentFiles: JSON.parse(Fili.recents())
     onTabsChanged: if (tabs.length === 0) recentFiles = JSON.parse(Fili.recents())
 
+    // The entries of the menus: functions of the window, every caller says win.
+    function zoomMenu() {
+        return [
+            { id: "zoom-fit-width", label: Fili.tr("Fit Width"), hint: "Ctrl+8", enabled: !win.view.textual },
+            { id: "zoom-fit-page", label: Fili.tr("Fit Page"), hint: "Ctrl+9", enabled: !win.view.textual },
+            { id: "zoom-actual", label: Fili.tr("Actual Size"), hint: "Ctrl+0" },
+            { id: "separator", separator: true },
+            { id: "zoom:50", label: "50 %" }, { id: "zoom:100", label: "100 %" }, { id: "zoom:150", label: "150 %" },
+            { id: "zoom:200", label: "200 %" }, { id: "zoom:400", label: "400 %" }
+        ];
+    }
+    // The separators of a table, the one in use checked; Automatic says which one it found
+    function separatorMenu() {
+        const t = view && view.view && view.view.table ? view.view.table : { sep: "comma", auto: true };
+        const names = { comma: Fili.tr("Comma"), semicolon: Fili.tr("Semicolon"), tab: Fili.tr("Tab"), pipe: Fili.tr("Pipe"), colon: Fili.tr("Colon"), space: Fili.tr("Space") };
+        const items = [{ id: "separator-auto", label: Fili.tr("Automatic (%1)").replace("%1", names[t.sep] || t.sep), checked: t.auto !== false }];
+        for (const k of Object.keys(names))
+            items.push({ id: "separator-" + k, label: names[k], checked: t.auto === false && t.sep === k });
+        return items;
+    }
+    function contextMenu() {
+        const items = [];
+        if (doc && (doc.selectedText !== "" || (view.textual && view.view.selectedText !== "")))
+            items.push({ id: "copy", label: Fili.tr("Copy"), hint: "Ctrl+C" });
+        // The selected words of a PDF removed for good
+        if (doc && doc.editable && doc.pdf && doc.selectedText !== "")
+            items.push({ id: "redact-selection", label: Fili.tr("Redact"), danger: true });
+        if (view && view.image)
+            items.push({ id: "copy", label: Fili.tr("Copy Picture"), hint: "Ctrl+C" });
+        items.push({ id: "select-all", label: Fili.tr("Select All"), hint: "Ctrl+A" });
+        if (isTable)
+            items.push({ id: "separator-menu", label: Fili.tr("Separator"), children: separatorMenu() });
+        items.push({ id: "separator1", separator: true });
+        if (hasPages)
+            items.push({ id: "bookmark", label: marks.includes(view.currentPage) ? Fili.tr("Remove Bookmark") : Fili.tr("Bookmark This Page"), hint: "Ctrl+D" });
+        items.push({ id: "inspector", label: Fili.tr("Inspector"), hint: "Ctrl+I" });
+        items.push({ id: "reveal", label: Fili.tr("Show in Casier") });
+        return items;
+    }
+    function pageMenu(page) {
+        const n = targetPages().length, many = n > 1;
+        const items = [
+            { id: "bookmark-page:" + page, label: marks.includes(page) ? Fili.tr("Remove Bookmark") : Fili.tr("Bookmark This Page") },
+            { id: "copy-page-text:" + page, label: Fili.tr("Copy Text of the Page") }
+        ];
+        if (doc.editable)
+            items.push({ id: "separator1", separator: true },
+                { id: "rotate-left", label: Fili.tr("Rotate Left"), hint: "Ctrl+L" },
+                { id: "rotate-right", label: Fili.tr("Rotate Right"), hint: "Ctrl+R" },
+                { id: "insert-pages", label: Fili.tr("Insert Pages from File…") },
+                { id: "extract-pages", label: many ? Fili.tr("Extract %1 Pages…").replace("%1", n) : Fili.tr("Extract Page…") },
+                { id: "separator2", separator: true },
+                { id: "delete-pages", label: many ? Fili.tr("Delete %1 Pages").replace("%1", n) : Fili.tr("Delete Page"), hint: "Ctrl+Backspace", enabled: actions["delete-pages"].on() });
+        else
+            items.push({ id: "extract-pages", label: Fili.tr("Extract Page…") });
+        return items;
+    }
+
     // Everything that is drawn, dialogs included, in one item: `ctl grab` takes a picture of it
     Item {
         id: frame
@@ -1959,62 +2017,6 @@ ApplicationWindow {
             id: windowPanel
             anchorRight: width - (toolbar.height - closeButton.height) / 2
             anchorTop: toolbar.height + 1
-        }
-        function zoomMenu() {
-            return [
-                { id: "zoom-fit-width", label: Fili.tr("Fit Width"), hint: "Ctrl+8", enabled: !win.view.textual },
-                { id: "zoom-fit-page", label: Fili.tr("Fit Page"), hint: "Ctrl+9", enabled: !win.view.textual },
-                { id: "zoom-actual", label: Fili.tr("Actual Size"), hint: "Ctrl+0" },
-                { id: "separator", separator: true },
-                { id: "zoom:50", label: "50 %" }, { id: "zoom:100", label: "100 %" }, { id: "zoom:150", label: "150 %" },
-                { id: "zoom:200", label: "200 %" }, { id: "zoom:400", label: "400 %" }
-            ];
-        }
-        // The separators of a table, the one in use checked; Automatic says which one it found
-        function separatorMenu() {
-            const t = view && view.view && view.view.table ? view.view.table : { sep: "comma", auto: true };
-            const names = { comma: Fili.tr("Comma"), semicolon: Fili.tr("Semicolon"), tab: Fili.tr("Tab"), pipe: Fili.tr("Pipe"), colon: Fili.tr("Colon"), space: Fili.tr("Space") };
-            const items = [{ id: "separator-auto", label: Fili.tr("Automatic (%1)").replace("%1", names[t.sep] || t.sep), checked: t.auto !== false }];
-            for (const k of Object.keys(names))
-                items.push({ id: "separator-" + k, label: names[k], checked: t.auto === false && t.sep === k });
-            return items;
-        }
-        function contextMenu() {
-            const items = [];
-            if (doc && (doc.selectedText !== "" || (view.textual && view.view.selectedText !== "")))
-                items.push({ id: "copy", label: Fili.tr("Copy"), hint: "Ctrl+C" });
-            // The selected words of a PDF removed for good
-            if (doc && doc.editable && doc.pdf && doc.selectedText !== "")
-                items.push({ id: "redact-selection", label: Fili.tr("Redact"), danger: true });
-            if (view && view.image)
-                items.push({ id: "copy", label: Fili.tr("Copy Picture"), hint: "Ctrl+C" });
-            items.push({ id: "select-all", label: Fili.tr("Select All"), hint: "Ctrl+A" });
-            if (isTable)
-                items.push({ id: "separator-menu", label: Fili.tr("Separator"), children: separatorMenu() });
-            items.push({ id: "separator1", separator: true });
-            if (hasPages)
-                items.push({ id: "bookmark", label: marks.includes(view.currentPage) ? Fili.tr("Remove Bookmark") : Fili.tr("Bookmark This Page"), hint: "Ctrl+D" });
-            items.push({ id: "inspector", label: Fili.tr("Inspector"), hint: "Ctrl+I" });
-            items.push({ id: "reveal", label: Fili.tr("Show in Casier") });
-            return items;
-        }
-        function pageMenu(page) {
-            const n = targetPages().length, many = n > 1;
-            const items = [
-                { id: "bookmark-page:" + page, label: marks.includes(page) ? Fili.tr("Remove Bookmark") : Fili.tr("Bookmark This Page") },
-                { id: "copy-page-text:" + page, label: Fili.tr("Copy Text of the Page") }
-            ];
-            if (doc.editable)
-                items.push({ id: "separator1", separator: true },
-                    { id: "rotate-left", label: Fili.tr("Rotate Left"), hint: "Ctrl+L" },
-                    { id: "rotate-right", label: Fili.tr("Rotate Right"), hint: "Ctrl+R" },
-                    { id: "insert-pages", label: Fili.tr("Insert Pages from File…") },
-                    { id: "extract-pages", label: many ? Fili.tr("Extract %1 Pages…").replace("%1", n) : Fili.tr("Extract Page…") },
-                    { id: "separator2", separator: true },
-                    { id: "delete-pages", label: many ? Fili.tr("Delete %1 Pages").replace("%1", n) : Fili.tr("Delete Page"), hint: "Ctrl+Backspace", enabled: actions["delete-pages"].on() });
-            else
-                items.push({ id: "extract-pages", label: Fili.tr("Extract Page…") });
-            return items;
         }
         FiliMenu {
             id: menu
