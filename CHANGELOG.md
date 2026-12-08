@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.1
+
+- Fixed: the context menu of a document, the zoom menu and the context menu of a page thumbnail never opened.
+
 ## 1.9.0
 
 - Share: the share sheet offers the applications that receive files (Facteur, Conversations) next to Bluetooth and
