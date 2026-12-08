@@ -1,5 +1,7 @@
 # Épreuve (fili-preview)
 
+<p align="center"><img src="docs/screenshot.png" alt="Épreuve: a PDF with its page thumbnails" width="820"></p>
+
 The document and image viewer of [Filigrane](https://github.com/filigrane-os/filigrane): PDF, EPUB, comics (CBZ), XPS, FB2,
 pictures (PNG, JPEG, animated GIF and WebP, TIFF, AVIF, HEIC, JPEG XL, SVG…), plain text, Markdown (rendered) and source code
 (highlighted). An *épreuve* is a printer's proof: the copy you check and mark up before the final print.
