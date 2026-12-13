@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.2
+
+- Fixed: Escape did not close the About card and the other dialogs, because the window has a shortcut on Escape.
+- fili-ui kit 0.35.1.
+
 ## 1.9.1
 
 - Fixed: the context menu of a document, the zoom menu and the context menu of a page thumbnail never opened.
