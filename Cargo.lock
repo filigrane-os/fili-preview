@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "fili-preview"
-version = "1.9.1"
+version = "1.9.2"
 dependencies = [
  "cc",
  "cxx",
