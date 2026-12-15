@@ -1,0 +1,3 @@
+allow = "none"
+why = "Opens your documents and images on this computer only; printing goes through the local print service."
+why_fr = "N'ouvre vos documents et images que sur cet ordinateur ; l'impression passe par le service d'impression local."
