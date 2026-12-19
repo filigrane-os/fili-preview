@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Export as PDF and Print work for every kind of file Épreuve opens: a picture MuPDF does not read (WebP, ICO, a RAW
+  photo, AVIF / HEIC / JPEG XL when Qt has their plugin) is decoded first instead of failing.
+- A command that cannot run says why (no document, a locked PDF, a format it does not apply to, with what to use
+  instead), and the menu of the bar greys out the commands that are impossible now (`disabled` in the context).
+- `ctl action export-pdf FILE` writes the current tab as a PDF without the file chooser (never over an existing file).
+
 ## 1.9.2
 
 - Fixed: Escape did not close the About card and the other dialogs, because the window has a shortcut on Escape.

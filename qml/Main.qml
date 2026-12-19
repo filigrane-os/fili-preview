@@ -301,17 +301,17 @@ ApplicationWindow {
         interval: 300
         onTriggered: {
             if (!win.doc) {
-                Fili.publishContext("{}");
+                Fili.publishContext(JSON.stringify({ disabled: win.disabledActions }));
                 return;
             }
             const sel = (win.view.textual || win.view.image) && win.view.view ? win.view.view.selectedText : win.doc.selectedText;
             Fili.publishContext(JSON.stringify({
                 location: win.doc.path, kind: win.doc.kind, page: win.view.currentPage + 1, page_count: win.doc.pageCount,
-                selection: sel, dirty: win.doc.dirty, tabs: win.tabs.map(t => t.doc.path)
+                selection: sel, dirty: win.doc.dirty, tabs: win.tabs.map(t => t.doc.path), disabled: win.disabledActions
             }));
         }
     }
-    readonly property var contextKey: [doc ? doc.path : "", view ? view.currentPage : 0, doc ? doc.selectionRev : 0, doc ? doc.dirty : false, tabs.length, view && view.image && view.view ? view.view.selectedText : ""]
+    readonly property var contextKey: [doc ? doc.path : "", view ? view.currentPage : 0, doc ? doc.selectionRev : 0, doc ? doc.dirty : false, tabs.length, view && view.image && view.view ? view.view.selectedText : "", disabledActions.join(",")]
     onContextKeyChanged: contextTimer.restart()
 
     // ---- Commands: the menu of the fili-bar and the assistant (fili-preview ctl) ---------------------------------------
@@ -322,15 +322,15 @@ ApplicationWindow {
         "paste-new": { on: () => true, run: () => win.pasteNew() },
         "close-tab": { on: () => win.tab !== null, run: () => win.closeTab(win.current, false) },
         "close": { on: () => true, run: () => win.quit() },
-        "print": { on: () => win.doc !== null && !printPanel.visible, run: () => win.printDoc() },
+        "print": { on: () => win.doc !== null && !win.doc.locked && !printPanel.visible, why: () => win.unopened() || (printPanel.visible ? Fili.tr("A print is already under way") : ""), run: () => win.printDoc() },
         // Share sheet of the kit (fili-share): Facteur, Conversations, Bluetooth, LocalSend; the edits are saved first
         "share": { on: () => win.doc !== null && win.canShare, run: () => (win.dirty || win.tab.clipboard) ? win.saveCurrent(() => shareSheet.open([win.doc.path])) : shareSheet.open([win.doc.path]) },
-        "export-pdf": { on: () => win.view !== null, run: () => win.exportAs("pdf") },
-        "export-clean": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => win.exportAs("clean") },
-        "reduce": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => reduceDialog.ask() },
+        "export-pdf": { on: () => win.view !== null && !win.doc.locked, why: () => win.unopened(), run: () => win.exportAs("pdf") },
+        "export-clean": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), why: () => win.unopened() || Fili.tr("Only a PDF or a picture can be exported without metadata: use Export as PDF…"), run: () => win.exportAs("clean") },
+        "reduce": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), why: () => win.unopened() || Fili.tr("Only a PDF or a picture can be reduced: use Export as PDF… first"), run: () => reduceDialog.ask() },
         "compare": { on: () => win.doc !== null && (win.view.paged || win.view.image), run: () => compareDialog.ask() },
         "light-table": { on: () => win.view !== null && win.view.image, run: () => lightTable.start(win.doc.path) },
-        "ocr": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), run: () => ocrDialog.ask() },
+        "ocr": { on: () => win.doc !== null && (win.doc.pdf || win.view.image), why: () => win.unopened() || Fili.tr("Only a scanned PDF or a picture can be recognised"), run: () => ocrDialog.ask() },
         "reveal": { on: () => win.doc !== null, run: () => Fili.reveal(win.doc.path) },
         "copy": { on: () => win.doc !== null, run: () => win.copy() },
         "select-all": { on: () => win.doc !== null, run: () => win.selectAll() },
@@ -370,7 +370,7 @@ ApplicationWindow {
         "undo": { on: () => win.doc !== null && (win.doc.canUndo || (win.view.marks.length > 0)), run: () => win.undo() },
         "redo": { on: () => win.doc !== null && (win.doc.canRedo || win.redoMarks.length > 0), run: () => win.redo() },
         "save": { on: () => win.dirty || (win.tab !== null && win.tab.clipboard), run: () => win.saveCurrent() },
-        "save-as": { on: () => win.doc !== null && win.doc.pdf, run: () => win.exportAs("save-as") },
+        "save-as": { on: () => win.doc !== null && win.doc.pdf, why: () => win.unopened() || Fili.tr("Only a PDF is saved as a copy here: use Export as PDF…"), run: () => win.exportAs("save-as") },
         "revert": { on: () => win.doc !== null && (win.doc.dirty || win.doc.reversible), run: () => win.revert() },
         "rotate-left": { on: () => win.doc !== null && win.doc.editable, run: () => win.rotate(-90) },
         "rotate-right": { on: () => win.doc !== null && win.doc.editable, run: () => win.rotate(90) },
@@ -384,7 +384,7 @@ ApplicationWindow {
         "align-left": { on: () => win.markupShown, run: () => { win.textAlign = 0; win.finishTypingFocus(); } },
         "align-center": { on: () => win.markupShown, run: () => { win.textAlign = 1; win.finishTypingFocus(); } },
         "align-right": { on: () => win.markupShown, run: () => { win.textAlign = 2; win.finishTypingFocus(); } },
-        "export-image": { on: () => win.view !== null && win.view.image, run: () => win.exportAs("image") },
+        "export-image": { on: () => win.view !== null && win.view.image, why: () => win.unopened() || Fili.tr("Only a picture can be exported as a picture: use Export as PDF…"), run: () => win.exportAs("image") },
         "delete-pages": { on: () => win.doc !== null && win.doc.pdf && win.doc.pageCount > win.targetPages().length, run: () => win.deletePages() },
         "insert-pages": { on: () => win.doc !== null && win.doc.pdf, run: () => insertDialog.open() },
         "extract-pages": { on: () => win.hasPages, run: () => win.exportAs("extract") },
@@ -398,19 +398,39 @@ ApplicationWindow {
         "window-actions": { on: () => win.windowButtons, run: () => windowPanel.visible ? windowPanel.close() : windowPanel.open() },
         "shortcuts": { on: () => true, run: () => shortcutsCard.open() }
     })
+    // Why a command of the document cannot run: no document, or one locked by a password; "" otherwise
+    function unopened() {
+        if (!doc || !view)
+            return Fili.tr("Open a document first");
+        return doc.locked ? Fili.tr("Unlock the document first: it is protected by a password") : "";
+    }
+    // The commands impossible now, in the context: the menu of the bar greys them out
+    readonly property var disabledActions: Object.keys(actions).filter(n => !actions[n].on())
     // `arg`: what follows the name in `ctl action NAME ARG` (compare: the file to compare with, without the dialog; ocr: the
     // languages, the recognition started)
     function runAction(name, arg) {
         const a = actions[name];
         if (!a)
             return { ok: false, error: "unknown action: " + name + " (fili-preview ctl actions lists them)" };
-        if (!a.on())
-            return { ok: false, error: "action disabled now: " + name };
+        if (!a.on()) {
+            // Said in the window too: the menu of the bar and the keys run it without an answer of their own
+            const why = a.why ? a.why() : "";
+            if (why !== "")
+                notify(why, true);
+            return { ok: false, error: "action disabled now: " + name + (why !== "" ? " (" + why + ")" : "") };
+        }
         if (name === "ocr" && arg) {
             // ctl action ocr LANGUAGES: the dialog, already started (tests, the assistant)
             ocrDialog.ask();
             ocrDialog.languages = arg;
             ocrDialog.accept();
+            return { ok: true };
+        }
+        if (name === "export-pdf" && arg) {
+            // ctl action export-pdf FILE: written without the file chooser (tests, the assistant), never over a file
+            if (Fili.exists(arg))
+                return { ok: false, error: "already exists: " + arg };
+            exportDialog.done("pdf", arg);
             return { ok: true };
         }
         if (name === "compare" && arg) {
@@ -2585,9 +2605,9 @@ ApplicationWindow {
         FileDialog {
             id: exportDialog
             fileMode: FileDialog.SaveFile
-            onAccepted: {
-                const path = decodeURIComponent(String(selectedFile).replace(/^file:\/\//, ""));
-                const k = win.exportKind;
+            onAccepted: done(win.exportKind, decodeURIComponent(String(selectedFile).replace(/^file:\/\//, "")))
+            // The export of kind `k` written to `path` (the chooser accepted, or `ctl action export-pdf FILE`)
+            function done(k, path) {
                 if (k === "image") {
                     // The picture with its marks drawn in, written in the format of the chosen name (PNG, JPEG, WebP, TIFF, PDF)
                     win.composeImage(png => {
@@ -2601,8 +2621,8 @@ ApplicationWindow {
                     return;
                 }
                 const err = k === "clean" ? win.doc.exportClean(path) : k === "reduced" ? win.doc.keepReduced(reduceDialog.result.path, path) : k === "ocr" ? win.doc.keepReduced(ocrDialog.result.path, path) : k === "extract" ? win.doc.extractPages(JSON.stringify(win.targetPages()), path) : win.doc.saveAs(path);
-                const done = k === "save-as" ? Fili.tr("Saved as %1") : Fili.tr("Exported: %1");
-                win.notify(err === "" ? done.replace("%1", path.split("/").pop()) : err, err !== "");
+                const said = k === "save-as" ? Fili.tr("Saved as %1") : Fili.tr("Exported: %1");
+                win.notify(err === "" ? said.replace("%1", path.split("/").pop()) : err, err !== "");
             }
         }
     }
