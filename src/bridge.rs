@@ -1774,40 +1774,29 @@ impl qobject::EpDocument {
 
     pub fn export_pdf(&self, dest: &QString) -> QString {
         let dest = dest.to_string();
-        let (id, pdf, opened) = (self.doc_id as u32, self.pdf, self.opened);
-        let path = self.path.to_string();
+        let (id, pdf, opened, locked) = (self.doc_id as u32, self.pdf, self.opened, self.locked);
+        let path = PathBuf::from(self.path.to_string());
         let r = match self.kind.to_string().as_str() {
+            "paged" if locked => Err(i18n::tr("Unlock the document first: it is protected by a password").to_string()),
             "paged" if opened && pdf => engine::call(move |mu| mu.save_pdf(id, &dest, false, false)),
             "paged" if opened => engine::call(move |mu| mu.write_pdf(id, &dest)),
-            "image" => engine::call(move |mu| {
-                // A picture MuPDF reads (PNG, JPEG, TIFF...) becomes a one-page PDF; a temporary document number
-                let tmp = u32::MAX - id;
-                mu.open(tmp, &path)?;
-                let r = mu.write_pdf(tmp, &dest);
-                mu.close(tmp);
-                r
-            }),
+            "paged" => Err(i18n::tr("This document cannot be written as a PDF").to_string()),
+            // A picture becomes a one-page PDF (a format MuPDF does not read is decoded first)
+            "image" => crate::printing::picture_pdf(&path, &dest),
             _ => self.write_text_pdf(&dest),
         };
         QString::from(&r.err().unwrap_or_default())
     }
 
-    // Text, Markdown, code, table, font: what the window shows, laid out on A4 pages by MuPDF
+    // Text, Markdown, code, table, font: what the window shows (the separator chosen for a table included), laid out on A4
+    // pages by MuPDF
     fn write_text_pdf(&self, dest: &str) -> Result<(), String> {
         let path = PathBuf::from(self.path.to_string());
-        let kind = doc::kind_of(&path).ok_or_else(|| i18n::tr("This document cannot be written as a PDF").to_string())?;
+        let kind = Kind::from_name(&self.kind.to_string())
+            .ok_or_else(|| i18n::tr("This document cannot be written as a PDF").to_string())?;
         let content = self.text.to_string();
         let html = crate::printable::html(kind, &content, &path)?;
-        let page = crate::printable::page(kind, &content);
-        let dir = path.parent().map_or_else(|| ".".to_string(), |p| p.display().to_string());
-        let tmp = u32::MAX - self.doc_id as u32;
-        let dest = dest.to_string();
-        engine::call(move |mu| {
-            mu.open_html(tmp, &html, &dir, page)?;
-            let r = mu.write_pdf(tmp, &dest);
-            mu.close(tmp);
-            r
-        })
+        crate::printing::html_pdf(&html, &path, crate::printable::page(kind, &content), dest)
     }
 
     pub fn export_clean(&self, dest: &QString) -> QString {

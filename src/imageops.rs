@@ -41,6 +41,24 @@ pub fn load(path: &Path) -> Result<image::DynamicImage, String> {
     })
 }
 
+/// Decodes a picture only the image plugins of Qt read (AVIF, HEIC, JPEG XL with kimageformats), at most `QT_MAX` pixels on
+/// its long side (enough for a printed page)
+pub fn load_with_qt(path: &Path) -> Result<image::DynamicImage, String> {
+    use cxx_qt_lib::{AspectRatioMode, QImage, TransformationMode};
+    const QT_MAX: i32 = 3000;
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut img = QImage::from_data(&data, None).filter(|i| !i.is_null()).ok_or_else(|| "no image plugin".to_string())?;
+    if img.width().max(img.height()) > QT_MAX {
+        img = img.scaled(QT_MAX, QT_MAX, AspectRatioMode::KeepAspectRatio, TransformationMode::SmoothTransformation);
+    }
+    let (w, h) = (img.width().max(0) as u32, img.height().max(0) as u32);
+    let out = image::RgbaImage::from_fn(w, h, |x, y| {
+        let c = img.pixel_color(x as i32, y as i32);
+        image::Rgba([c.red(), c.green(), c.blue(), c.alpha()].map(|v| v.clamp(0, 255) as u8))
+    });
+    Ok(image::DynamicImage::ImageRgba8(out))
+}
+
 /// Writes a picture to `dest` in the format of its name; a JPEG at quality 92 (what a camera writes), without its alpha
 pub fn save(img: &image::DynamicImage, dest: &Path) -> Result<(), String> {
     let format = format_of(dest);
