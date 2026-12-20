@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.0
 
 - Export as PDF and Print work for every kind of file Épreuve opens: a picture MuPDF does not read (WebP, ICO, a RAW
   photo, AVIF / HEIC / JPEG XL when Qt has their plugin) is decoded first instead of failing.
