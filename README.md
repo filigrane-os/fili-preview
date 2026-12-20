@@ -86,6 +86,7 @@ Measured on each release (release build, window open and idle, CPU averaged over
 | 1.4.1 (offscreen) | 86 MB | 122 MB | 0 % |
 | 1.5.0 (offscreen) | 86 MB | 122 MB | 0 % |
 | 1.6.0 (offscreen) | 91 MB | 111 MB | 0 % |
+| 1.10.0 | 170 MB | 256 MB | 0.1-0.2 % |
 
 The *offscreen* rows are measured without a screen, the PDF fitted to the window: compare them with each other only.
 
