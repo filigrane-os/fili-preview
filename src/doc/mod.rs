@@ -37,6 +37,13 @@ impl Kind {
             Kind::Font => "font",
         }
     }
+
+    /// The kind of a `name` (what `name()` gives back)
+    pub fn from_name(name: &str) -> Option<Kind> {
+        [Kind::Paged, Kind::Image, Kind::Text, Kind::Markdown, Kind::Code, Kind::Table, Kind::Font]
+            .into_iter()
+            .find(|k| k.name() == name)
+    }
 }
 
 const PAGED: &[&str] = &["pdf", "epub", "cbz", "xps", "oxps", "fb2", "mobi"];

@@ -357,7 +357,6 @@
   "Envelope": "Enveloppe",
   "Choose a printer": "Choisissez une imprimante",
   "Pages: write them like 1-3, 5": "Pages : écrivez-les comme 1-3, 5",
-  "This document cannot be printed": "Ce document ne peut pas être imprimé",
   "Print “%1”": "Imprimer « %1 »",
   "Print": "Imprimer",
   "Sent to %1": "Envoyé à %1",
@@ -385,5 +384,14 @@
   "No printer is set up: add one at http://localhost:631 (CUPS). Save as PDF works without it.": "Aucune imprimante n’est configurée : en ajouter une sur http://localhost:631 (CUPS). « Enregistrer en PDF » marche sans.",
   "This printer is stopped: the job will wait until it is started again.": "Cette imprimante est arrêtée : le travail attendra qu’elle redémarre.",
   "%1 opens with the selection.": "%1 s’ouvre avec la sélection.",
-  "Nothing to choose in %1 yet.": "Rien à choisir dans %1 pour l’instant."
+  "Nothing to choose in %1 yet.": "Rien à choisir dans %1 pour l’instant.",
+  "Épreuve cannot read this picture to lay it out on a page": "Épreuve ne sait pas lire cette image pour la mettre en page",
+  "Unlock the document first: it is protected by a password": "Déverrouillez d’abord le document : il est protégé par un mot de passe",
+  "A print is already under way": "Une impression est déjà en cours",
+  "Only a PDF or a picture can be exported without metadata: use Export as PDF…": "Seuls un PDF ou une image peuvent être exportés sans métadonnées : utilisez Exporter en PDF…",
+  "Only a PDF or a picture can be reduced: use Export as PDF… first": "Seuls un PDF ou une image peuvent être réduits : utilisez d’abord Exporter en PDF…",
+  "Only a scanned PDF or a picture can be recognised": "Seuls un PDF scanné ou une image peuvent être reconnus",
+  "Only a PDF is saved as a copy here: use Export as PDF…": "Seul un PDF s’enregistre en copie ici : utilisez Exporter en PDF…",
+  "Only a picture can be exported as a picture: use Export as PDF…": "Seule une image s’exporte en image : utilisez Exporter en PDF…",
+  "Open a document first": "Ouvrez d’abord un document"
 }

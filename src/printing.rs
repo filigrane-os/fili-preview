@@ -272,24 +272,17 @@ static NEXT: AtomicU32 = AtomicU32::new(0);
 
 /// A file to print as a PDF laid out on `paper` (`landscape` turned): a PDF stays as it is (Ok(None)); HTML, EPUB and the
 /// other reflowable documents are laid out on the page; text, Markdown, code and tables like Épreuve prints them;
-/// pictures MuPDF reads fill one page. Ok(Some(dest)) once written.
+/// pictures fill one page. Ok(Some(dest)) once written.
 pub fn prepare(path: &Path, paper: &str, landscape: bool, dest: &str) -> Result<Option<String>, String> {
-    let kind = crate::doc::kind_of(path).ok_or_else(|| tr("This document cannot be printed").to_string())?;
+    let kind = crate::doc::kind_of(path).ok_or_else(|| tr("Épreuve cannot show this kind of file").to_string())?;
     let is_pdf = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
     if kind == Kind::Paged && is_pdf {
         return Ok(None);
     }
     let (w, h) = paper_size(paper, landscape);
-    let id = u32::MAX / 2 + NEXT.fetch_add(1, Ordering::Relaxed);
-    let file = path.display().to_string();
-    let dest = dest.to_string();
-    let r = match kind {
-        Kind::Paged | Kind::Image => engine::call(move |mu| {
-            mu.open(id, &file)?;
-            let r = mu.relayout(id, w, h, crate::printable::PAGE.2).and_then(|_| mu.write_pdf(id, &dest));
-            mu.close(id);
-            r.map(|_| dest)
-        }),
+    match kind {
+        Kind::Paged => paged_pdf(path, (w, h, crate::printable::PAGE.2), dest),
+        Kind::Image => picture_pdf(path, dest),
         _ => {
             // A web page (what the applications hand over) is laid out as such; any other text first becomes a page
             let is_html = path.extension().is_some_and(|e| ["html", "htm", "xhtml"].iter().any(|x| e.eq_ignore_ascii_case(x)));
@@ -299,16 +292,71 @@ pub fn prepare(path: &Path, paper: &str, landscape: bool, dest: &str) -> Result<
                 let content = crate::text::load(path, kind)?;
                 crate::printable::html(kind, &content, path)?
             };
-            let dir = path.parent().map_or_else(|| ".".to_string(), |p| p.display().to_string());
-            engine::call(move |mu| {
-                mu.open_html(id, &html, &dir, (w, h, crate::printable::PAGE.2))?;
-                let r = mu.write_pdf(id, &dest);
-                mu.close(id);
-                r.map(|_| dest)
-            })
+            html_pdf(&html, path, (w, h, crate::printable::PAGE.2), dest)
         }
+    }
+    .map(|()| Some(dest.to_string()))
+}
+
+/// A document of its own pages (EPUB, XPS, CBZ...) laid out on `page` (width, height, body size) and written as a PDF
+pub fn paged_pdf(path: &Path, page: (f32, f32, f32), dest: &str) -> Result<(), String> {
+    let (file, dest) = (path.display().to_string(), dest.to_string());
+    let id = u32::MAX / 2 + NEXT.fetch_add(1, Ordering::Relaxed);
+    engine::call(move |mu| {
+        mu.open(id, &file)?;
+        let r = mu.relayout(id, page.0, page.1, page.2).and_then(|_| mu.write_pdf(id, &dest));
+        mu.close(id);
+        r
+    })
+}
+
+/// An HTML page (text, Markdown, code, table, font specimen: see printable::html) laid out on `page` and written as a PDF;
+/// what it links to (pictures, the font of a specimen) is read from the folder of `source`
+pub fn html_pdf(html: &str, source: &Path, page: (f32, f32, f32), dest: &str) -> Result<(), String> {
+    let dir = source.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| ".".to_string(), |p| p.display().to_string());
+    let (html, dest) = (html.to_string(), dest.to_string());
+    let id = u32::MAX / 2 + NEXT.fetch_add(1, Ordering::Relaxed);
+    engine::call(move |mu| {
+        mu.open_html(id, &html, &dir, page)?;
+        let r = mu.write_pdf(id, &dest);
+        mu.close(id);
+        r
+    })
+}
+
+/// A picture as a one-page PDF. MuPDF reads PNG, JPEG, GIF, TIFF, BMP, SVG...; the others are decoded here (WebP, ICO by the
+/// image crate, a RAW photo by the JPEG it carries, AVIF / HEIC / JPEG XL by the image plugins of Qt) and handed over as PNG.
+pub fn picture_pdf(path: &Path, dest: &str) -> Result<(), String> {
+    let write = |file: String| {
+        let dest = dest.to_string();
+        let id = u32::MAX / 2 + NEXT.fetch_add(1, Ordering::Relaxed);
+        engine::call(move |mu| {
+            mu.open(id, &file)?;
+            let r = mu.write_pdf(id, &dest);
+            mu.close(id);
+            r
+        })
     };
-    r.map(Some)
+    let raw = crate::imageops::is_raw(path);
+    if !raw && write(path.display().to_string()).is_ok() {
+        return Ok(());
+    }
+    let tmp =
+        std::env::temp_dir().join(format!("fili-preview-{}-{}.png", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let decoded = if raw {
+        std::fs::read(path)
+            .ok()
+            .and_then(|data| crate::imageops::biggest_jpeg(&data).and_then(|(jpeg, _, _)| image::load_from_memory(jpeg).ok()))
+            .ok_or(())
+    } else {
+        crate::imageops::load(path).or_else(|_| crate::imageops::load_with_qt(path)).map_err(|_| ())
+    };
+    let r = decoded
+        .map_err(|()| tr("Épreuve cannot read this picture to lay it out on a page").to_string())
+        .and_then(|img| crate::imageops::save(&img, &tmp))
+        .and_then(|()| write(tmp.display().to_string()));
+    let _ = std::fs::remove_file(&tmp);
+    r
 }
 
 /// Several files as one PDF, one after the other (each laid out like `prepare` does): the first PDF opened, the pages of the
@@ -457,6 +505,127 @@ print-color-mode/Color Mode: monochrome *color\n";
         // No piece is left behind
         assert!(std::fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().contains(".0.pdf")));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // Every kind of file Épreuve opens is laid out as a PDF of at least one page (Print, Export as PDF)
+    #[test]
+    fn every_kind_becomes_a_pdf() {
+        let dir = std::env::temp_dir().join(format!("ep-kinds-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let picture = |format| {
+            let mut b = Vec::new();
+            image::RgbImage::from_pixel(4, 3, image::Rgb([200, 10, 10]))
+                .write_to(&mut std::io::Cursor::new(&mut b), format)
+                .unwrap();
+            b
+        };
+        use image::ImageFormat as F;
+        let mut files: Vec<(&str, Vec<u8>)> = vec![
+            ("notes.txt", b"Hello\tworld\n<not a tag> & more\n".to_vec()),
+            ("app.log", b"\x1b[31mred\x1b[0m line\n".to_vec()),
+            ("README", b"no extension, plain text\n".to_vec()),
+            ("empty.txt", Vec::new()),
+            ("doc.md", b"# Title\n\n- [x] done\n".to_vec()),
+            ("main.rs", b"fn main() { println!(\"hi\"); }\n".to_vec()),
+            ("data.csv", b"a,b\n1,2\n".to_vec()),
+            ("page.html", b"<h1>Page</h1><p>x</p>".to_vec()),
+            ("picture.png", picture(F::Png)),
+            ("photo.jpg", picture(F::Jpeg)),
+            ("anim.gif", picture(F::Gif)),
+            ("picture.webp", picture(F::WebP)),
+            ("scan.tiff", picture(F::Tiff)),
+            ("old.bmp", picture(F::Bmp)),
+            ("favicon.ico", picture(F::Ico)),
+            (
+                "drawing.svg",
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10"/></svg>"#
+                    .to_vec(),
+            ),
+            ("font.ttf", std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/Jost-Variable.ttf")).unwrap()),
+        ];
+        files.push(("comic.cbz", cbz(&picture(F::Png))));
+        for (name, bytes) in files {
+            let f = dir.join(name);
+            std::fs::write(&f, bytes).unwrap();
+            let out = dir.join(format!("{name}.pdf")).display().to_string();
+            let written = prepare(&f, "A4", false, &out).unwrap_or_else(|e| panic!("{name}: {e}")).expect(name);
+            let n = engine::call(move |mu| {
+                mu.open(9, &written)?;
+                let n = mu.count(9);
+                mu.close(9);
+                n
+            });
+            assert!(n.as_ref().is_ok_and(|n| *n >= 1), "{name}: {n:?}");
+        }
+        // A picture nothing here can read is refused with a reason, not a blank page
+        let bad = dir.join("broken.avif");
+        std::fs::write(&bad, b"not a picture").unwrap();
+        let e = prepare(&bad, "A4", false, &dir.join("bad.pdf").display().to_string()).unwrap_err();
+        assert_eq!(e, tr("Épreuve cannot read this picture to lay it out on a page"));
+        // A file with no folder of its own (a relative name) is laid out too
+        let html = crate::printable::html(Kind::Text, "x", Path::new("relative.txt")).unwrap();
+        html_pdf(&html, Path::new("relative.txt"), crate::printable::PAGE, &dir.join("rel.pdf").display().to_string()).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    // A comic book: a ZIP of pictures (stored, no compression)
+    fn cbz(png: &[u8]) -> Vec<u8> {
+        let crc = {
+            let mut c = !0u32;
+            for &b in png {
+                c ^= b as u32;
+                for _ in 0..8 {
+                    c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+                }
+            }
+            !c
+        };
+        let (name, len) = (b"1.png", png.len() as u32);
+        let mut z = Vec::new();
+        let local = |z: &mut Vec<u8>, sig: u32| z.extend_from_slice(&sig.to_le_bytes());
+        local(&mut z, 0x0403_4b50);
+        for v in [20u16, 0, 0, 0, 0] {
+            z.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [crc, len, len] {
+            z.extend_from_slice(&v.to_le_bytes());
+        }
+        z.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        z.extend_from_slice(&0u16.to_le_bytes());
+        z.extend_from_slice(name);
+        z.extend_from_slice(png);
+        let central = z.len() as u32;
+        local(&mut z, 0x0201_4b50);
+        for v in [20u16, 20, 0, 0, 0, 0] {
+            z.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [crc, len, len] {
+            z.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [name.len() as u16, 0, 0, 0, 0] {
+            z.extend_from_slice(&v.to_le_bytes());
+        }
+        z.extend_from_slice(&0u32.to_le_bytes());
+        z.extend_from_slice(&0u32.to_le_bytes());
+        z.extend_from_slice(name);
+        let size = z.len() as u32 - central;
+        local(&mut z, 0x0605_4b50);
+        for v in [0u16, 0, 1, 1] {
+            z.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [size, central] {
+            z.extend_from_slice(&v.to_le_bytes());
+        }
+        z.extend_from_slice(&0u16.to_le_bytes());
+        z
+    }
+
+    #[test]
+    fn kinds_by_name() {
+        for k in [Kind::Paged, Kind::Image, Kind::Text, Kind::Markdown, Kind::Code, Kind::Table, Kind::Font] {
+            assert_eq!(Kind::from_name(k.name()), Some(k));
+        }
+        assert_eq!(Kind::from_name(""), None);
     }
 
     #[test]

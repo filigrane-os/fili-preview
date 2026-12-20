@@ -17,6 +17,8 @@
   copy reads it.
 - Sending the document to someone: `ctl action share` opens the Share sheet (Facteur: a new message with it attached;
   Conversations, Bluetooth, LocalSend: the user picks the conversation or device). The user chooses; never send it yourself.
+- A PDF of the current tab (text, Markdown, code, a table, a picture, an EPUB...): `ctl action export-pdf FILE` (a new file
+  next to the original, never over one).
 - Printing: `ctl action print` (the current tab) or `fili-preview print [--title TITLE] FILE` (any PDF, HTML page, picture or
   text file) opens the Print panel: printer, copies, pages, paper, two-sided, colour, Save as PDF. The user prints from it.
 - The context (Mod+Y) gives the file (`location`), the page on screen and the text the user selected (`selection`).
