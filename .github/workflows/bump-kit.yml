@@ -4,7 +4,9 @@ name: Bump fili-ui kit
 # request that moves the pin (Cargo.toml and Cargo.lock) and start the CI on it, so a kit change is built and tested here without
 # building anything locally. It is never merged or released by itself: a kit change touches the look of every application, so the
 # pull request is merged once its CI is green (and the merge of a version raise is what tags). A pull request opened with the
-# default token starts no workflow, a workflow_dispatch does: hence the explicit `gh workflow run ci.yml` on the branch. Opening the
+# default token gets a pull_request CI run that waits for approval ("action_required"), and a workflow_dispatch run never shows
+# among the checks of a pull request: so the job approves that waiting run, which then reports on the pull request, and falls
+# back to `gh workflow run ci.yml` on the branch (CI in the Actions tab only) when it cannot. Opening the
 # pull request needs "Allow GitHub Actions to create and approve pull requests" (organisation and repository settings); without
 # it the branch and its CI are still there, with a warning. The same file is in every application.
 on:
@@ -52,8 +54,24 @@ jobs:
           cargo update -p fili-ui
           git commit -q -am "fili-ui kit $new"
           git push -q origin "$branch"
-          gh workflow run ci.yml --ref "$branch"
+          sha="$(git rev-parse HEAD)"
           # The organisation may not let Actions open pull requests: the branch and its CI are there anyway
-          gh pr create --base main --head "$branch" --title "fili-ui kit $new" \
-            --body "Moves the fili-ui kit from \`$old\` to \`$new\` (Cargo.toml and Cargo.lock); the changes are in the kit's CHANGELOG.md. The CI below builds and tests it. Merge when it is green; a release also needs a version raise and its CHANGELOG.md section." \
-            || echo "::warning::no pull request (Actions may not open one in this organisation): branch $branch and its CI are ready, open the pull request from it"
+          if gh pr create --base main --head "$branch" --title "fili-ui kit $new" \
+            --body "Moves the fili-ui kit from \`$old\` to \`$new\` (Cargo.toml and Cargo.lock); the changes are in the kit's CHANGELOG.md. The CI below builds and tests it. Merge when it is green; a release also needs a version raise and its CHANGELOG.md section."; then
+            # Approve the pull_request run GitHub holds for a pull request opened by github-actions[bot], so its checks show
+            run=""
+            for _ in $(seq 24); do
+              run="$(gh run list --workflow ci.yml --event pull_request --commit "$sha" --json databaseId,conclusion \
+                -q 'map(select(.conclusion == "action_required"))[0].databaseId // empty')"
+              [ -n "$run" ] && break
+              sleep 5
+            done
+            if [ -n "$run" ] && gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$run/approve" >/dev/null; then
+              echo "approved CI run $run of the pull request"
+              exit 0
+            fi
+            echo "::warning::could not approve the CI run of the pull request: CI started by workflow_dispatch instead (not shown on the pull request)"
+          else
+            echo "::warning::no pull request (Actions may not open one in this organisation): branch $branch and its CI are ready, open the pull request from it"
+          fi
+          gh workflow run ci.yml --ref "$branch"
