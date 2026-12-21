@@ -7,6 +7,7 @@ use serde_json::json;
 
 use crate::i18n::{tr, trf};
 
+#[allow(clippy::cast_precision_loss)] // one decimal shown: the lost bits do not reach it
 fn size_text(b: u64) -> String {
     if b >= 1 << 30 {
         format!("{} GB", crate::i18n::num(b as f64 / (1u64 << 30) as f64, 1))

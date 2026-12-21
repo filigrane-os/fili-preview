@@ -45,12 +45,12 @@ fn work() {
     loop {
         let job = {
             let e = engine();
-            let mut q = e.queues.lock().unwrap_or_else(|p| p.into_inner());
+            let mut q = e.queues.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             loop {
                 if let Some(j) = q.urgent.pop_front().or_else(|| q.later.pop_front()) {
                     break j;
                 }
-                q = e.ready.wait(q).unwrap_or_else(|p| p.into_inner());
+                q = e.ready.wait(q).unwrap_or_else(std::sync::PoisonError::into_inner);
             }
         };
         job(&mut mu);
@@ -60,7 +60,7 @@ fn work() {
 /// Runs `job` on the worker, without waiting
 pub fn spawn(priority: Priority, job: impl FnOnce(&mut Mu) + Send + 'static) {
     let e = engine();
-    let mut q = e.queues.lock().unwrap_or_else(|p| p.into_inner());
+    let mut q = e.queues.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     match priority {
         Priority::Urgent => q.urgent.push_back(Box::new(job)),
         Priority::Later => q.later.push_back(Box::new(job)),
@@ -73,17 +73,11 @@ pub fn call<R: Send + 'static>(job: impl FnOnce(&mut Mu) -> R + Send + 'static) 
     let (tx, rx) = mpsc::channel();
     {
         let e = engine();
-        let mut q = e.queues.lock().unwrap_or_else(|p| p.into_inner());
+        let mut q = e.queues.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         q.urgent.push_front(Box::new(move |mu: &mut Mu| {
             let _ = tx.send(job(mu));
         }));
         e.ready.notify_one();
     }
     rx.recv().expect("the MuPDF worker stopped")
-}
-
-/// Drops the queued `Later` jobs (a new search replaces the old one)
-pub fn clear_later() {
-    let e = engine();
-    e.queues.lock().unwrap_or_else(|p| p.into_inner()).later.clear();
 }

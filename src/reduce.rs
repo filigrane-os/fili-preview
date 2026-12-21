@@ -2,6 +2,8 @@
 // before anything is saved. A PDF goes down a ladder of steps (lossless clean-up first, then its pictures brought to fewer dots
 // per inch and recompressed as JPEG, its fonts subset) until one fits; a picture is recompressed as JPEG at a lower quality,
 // then made smaller. Every step is written to a folder of Épreuve's state; the window keeps the one that fits.
+// Size estimates: byte counts and qualities as f64 and back, bounded by the file size and 0..100
+#![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 use std::path::{Path, PathBuf};
 
 use crate::doc::mupdf::Mu;
@@ -36,7 +38,7 @@ pub fn megabytes(bytes: u64) -> String {
 }
 
 fn size_of(p: &Path) -> u64 {
-    std::fs::metadata(p).map(|m| m.len()).unwrap_or(u64::MAX)
+    std::fs::metadata(p).map_or(u64::MAX, |m| m.len())
 }
 
 /// Reduces the PDF file `src` (unencrypted) under `target` bytes, the steps written into `dir`; `go_on` is asked between two
@@ -82,19 +84,16 @@ pub fn pdf(src: &Path, target: u64, dir: &Path, go_on: &dyn Fn() -> bool) -> Res
 
 fn encode(img: &image::DynamicImage, jpeg_quality: Option<u8>) -> Result<Vec<u8>, String> {
     let mut out = std::io::Cursor::new(Vec::new());
-    match jpeg_quality {
-        Some(q) => {
-            let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, q);
-            img.to_rgb8().write_with_encoder(enc).map_err(|e| e.to_string())?;
-        }
-        None => {
-            let enc = image::codecs::png::PngEncoder::new_with_quality(
-                &mut out,
-                image::codecs::png::CompressionType::Best,
-                image::codecs::png::FilterType::Adaptive,
-            );
-            img.write_with_encoder(enc).map_err(|e| e.to_string())?;
-        }
+    if let Some(q) = jpeg_quality {
+        let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, q);
+        img.to_rgb8().write_with_encoder(enc).map_err(|e| e.to_string())?;
+    } else {
+        let enc = image::codecs::png::PngEncoder::new_with_quality(
+            &mut out,
+            image::codecs::png::CompressionType::Best,
+            image::codecs::png::FilterType::Adaptive,
+        );
+        img.write_with_encoder(enc).map_err(|e| e.to_string())?;
     }
     Ok(out.into_inner())
 }
@@ -141,7 +140,7 @@ pub fn picture(src: &Path, target: u64, dir: &Path, go_on: &dyn Fn() -> bool) ->
             return Err("stopped".into());
         }
         scale *= ((target as f64 / size).sqrt() * 0.9).min(0.9);
-        let (w, h) = (((w0 as f64 * scale) as u32).max(1), ((h0 as f64 * scale) as u32).max(1));
+        let (w, h) = (((f64::from(w0) * scale) as u32).max(1), ((f64::from(h0) * scale) as u32).max(1));
         let img = original.resize_exact(w, h, image::imageops::FilterType::CatmullRom);
         let bytes = encode(&img, quality)?;
         let detail = match quality {
@@ -169,12 +168,11 @@ pub fn command(args: &[String]) -> Result<String, String> {
     let is_pdf = src.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
     let r = if is_pdf { pdf(&src, target, &dir, &|| true) } else { picture(&src, target, &dir, &|| true) };
     let r = r.and_then(|o| {
-        let dest = match args.get(2) {
-            Some(d) => PathBuf::from(d),
-            None => {
-                let stem = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                src.with_file_name(format!("{stem} {}.{}", tr("(reduced)"), o.ext))
-            }
+        let dest = if let Some(d) = args.get(2) {
+            PathBuf::from(d)
+        } else {
+            let stem = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            src.with_file_name(format!("{stem} {}.{}", tr("(reduced)"), o.ext))
         };
         if dest.exists() {
             return Err(format!("{} exists", dest.display()));
@@ -204,7 +202,7 @@ mod tests {
     fn photo(w: u32, h: u32) -> image::DynamicImage {
         let mut seed = 12345u32;
         image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(w, h, |x, y| {
-            seed = seed.wrapping_mul(1103515245).wrapping_add(12345);
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
             let n = (seed >> 24) as u8 / 4;
             image::Rgb([(x * 255 / w) as u8 ^ n, (y * 255 / h) as u8, n.wrapping_mul(3)])
         }))

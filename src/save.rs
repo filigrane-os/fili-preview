@@ -118,7 +118,9 @@ fn latest_tx(status: &str) -> Option<String> {
         .map(String::from)
 }
 
+// The swap test empties PATH for a moment (std::env::set_var is unsafe)
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod tests {
     use super::*;
 
@@ -126,7 +128,7 @@ mod tests {
     fn a_temporary_sibling_is_hidden_and_keeps_the_extension() {
         let p = sibling_temp(Path::new("/tmp/report.pdf"));
         let name = p.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.starts_with(".report.pdf.epreuve-") && name.ends_with(".pdf"), "{name}");
+        assert!(name.starts_with(".report.pdf.epreuve-") && p.extension().is_some_and(|e| e == "pdf"), "{name}");
         assert_eq!(p.parent(), Some(Path::new("/tmp")));
     }
 
@@ -154,9 +156,12 @@ mod tests {
         std::fs::write(&new, "new").unwrap();
         // PATH without fili-tx
         let path = std::env::var_os("PATH");
+        // SAFETY: the other tests read the environment only through std (env::var, Command), which takes the same lock as
+        // set_var; none reads PATH from C code
         unsafe { std::env::set_var("PATH", "/nonexistent") };
         let r = swap_in(&orig, &new, &backups);
         if let Some(p) = path {
+            // SAFETY: as above
             unsafe { std::env::set_var("PATH", p) };
         }
         assert_eq!(r, Ok(None));

@@ -1,5 +1,6 @@
 // What has no pages of its own (text, Markdown, code, table, font specimen) written as an HTML document that MuPDF lays out
 // on A4 pages, for Print and Export as PDF. Always dark on white, whatever the theme of the window.
+use std::fmt::Write as _;
 use std::path::Path;
 
 use serde_json::Value;
@@ -37,7 +38,7 @@ pub fn page(kind: Kind, content: &str) -> (f32, f32, f32) {
     if wide { (PAGE.1, PAGE.0, PAGE.2 - 1.0) } else { PAGE }
 }
 
-/// `content` is what the window shows (the `text` of the document: see text::load); `path` the file it comes from
+/// `content` is what the window shows (the `text` of the document: see `text::load`); `path` the file it comes from
 pub fn html(kind: Kind, content: &str, path: &Path) -> Result<String, String> {
     let body = match kind {
         Kind::Text => format!("<pre>{}</pre>", escape(content)),
@@ -86,14 +87,14 @@ fn table(content: &str) -> Result<String, String> {
     let mut out = format!("<table><tr>{}</tr>", cells(&v["columns"], "th"));
     let rows = v["rows"].as_array().map(Vec::as_slice).unwrap_or_default();
     for row in rows {
-        out.push_str(&format!("<tr>{}</tr>", cells(row, "td")));
+        let _ = write!(out, "<tr>{}</tr>", cells(row, "td"));
     }
     out.push_str("</table>");
     let total = v["total"].as_u64().unwrap_or(0);
     if total > rows.len() as u64 {
         let note =
             tr("The first %1 rows of %2 are shown").replace("%1", &rows.len().to_string()).replace("%2", &total.to_string());
-        out.push_str(&format!("<p>{}</p>", escape(&note)));
+        let _ = write!(out, "<p>{}</p>", escape(&note));
     }
     Ok(out)
 }
@@ -107,7 +108,7 @@ fn font(content: &str, path: &Path) -> Result<String, String> {
     let sentence = escape(tr("The quick brown fox jumps over the lazy dog"));
     let mut body = format!("<h1 class=\"s\">{}</h1><p>{}</p>", get("family"), get("style"));
     for size in [10, 12, 16, 24, 36, 48] {
-        body.push_str(&format!("<p class=\"s\" style=\"font-size:{size}pt\">{sentence}</p>"));
+        let _ = write!(body, "<p class=\"s\" style=\"font-size:{size}pt\">{sentence}</p>");
     }
     body.push_str(
         "<p class=\"s\" style=\"font-size:18pt\">ABCDEFGHIJKLMNOPQRSTUVWXYZ<br/>abcdefghijklmnopqrstuvwxyz<br/>\
@@ -115,7 +116,7 @@ fn font(content: &str, path: &Path) -> Result<String, String> {
     );
     for key in ["full", "version", "designer", "copyright", "licence", "licence_url"] {
         if !get(key).is_empty() {
-            body.push_str(&format!("<p>{}</p>", get(key)));
+            let _ = write!(body, "<p>{}</p>", get(key));
         }
     }
     Ok(wrap(&style, &body))

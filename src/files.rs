@@ -1,5 +1,6 @@
 // Files and the desktop around Épreuve: URLs, the pictures of a folder, the clipboard (wl-clipboard), the
 // recent files and last pages, temporary exports, and the context file the assistant reads (docs/api.md of Filigrane).
+use std::fmt::Write as _;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -15,13 +16,14 @@ pub fn file_url(path: &str) -> String {
         if b.is_ascii_alphanumeric() || b"/-_.~!$&'()*+,;=:@".contains(&b) {
             out.push(b as char);
         } else {
-            out.push_str(&format!("%{b:02X}"));
+            let _ = write!(out, "%{b:02X}");
         }
     }
     out
 }
 
 /// Natural order ("2.png" before "10.png"), case ignored, like Casier
+#[allow(clippy::many_single_char_names)] // the two strings and their digits, named in pairs (a/b, x/y)
 pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
     loop {
@@ -125,7 +127,7 @@ pub fn temp_file(dir: &Path, ext: &str) -> PathBuf {
     let _ = std::fs::create_dir_all(dir);
     // Old temporary files go after a day
     if let Ok(read) = std::fs::read_dir(dir) {
-        let day = std::time::Duration::from_secs(86400);
+        let day = std::time::Duration::from_hours(24);
         for e in read.flatten() {
             if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a > day)) {
                 let _ = std::fs::remove_file(e.path());
@@ -225,7 +227,10 @@ pub fn remember(dir: &Path, path: &str, page: i32) {
     list.retain(|(p, _)| p != path);
     list.insert(0, (path.to_string(), page.max(0)));
     list.truncate(MAX_RECENTS);
-    let text: String = list.iter().map(|(p, n)| format!("{n}\t{p}\n")).collect();
+    let text = list.iter().fold(String::new(), |mut s, (p, n)| {
+        let _ = writeln!(s, "{n}\t{p}");
+        s
+    });
     let _ = std::fs::create_dir_all(dir);
     let _ = std::fs::write(dir.join(RECENTS), text);
 }
@@ -278,22 +283,16 @@ fn niri_screenshot_pattern() -> Option<String> {
     })
 }
 
-/// The %Y %m %d %H %M %S of a pattern, in local time
-pub fn strftime(pattern: &str, t: &libc::tm) -> String {
+/// The %Y %m %d %H %M %S of a pattern, from `t` = year, month (1-12), day, hours, minutes, seconds
+pub fn strftime(pattern: &str, t: [i32; 6]) -> String {
+    let [year, month, day, hour, minute, second] = t;
     pattern
-        .replace("%Y", &format!("{:04}", t.tm_year + 1900))
-        .replace("%m", &format!("{:02}", t.tm_mon + 1))
-        .replace("%d", &format!("{:02}", t.tm_mday))
-        .replace("%H", &format!("{:02}", t.tm_hour))
-        .replace("%M", &format!("{:02}", t.tm_min))
-        .replace("%S", &format!("{:02}", t.tm_sec))
-}
-
-fn local_now() -> libc::tm {
-    let now = unsafe { libc::time(std::ptr::null_mut()) };
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&now, &mut tm) };
-    tm
+        .replace("%Y", &format!("{year:04}"))
+        .replace("%m", &format!("{month:02}"))
+        .replace("%d", &format!("{day:02}"))
+        .replace("%H", &format!("{hour:02}"))
+        .replace("%M", &format!("{minute:02}"))
+        .replace("%S", &format!("{second:02}"))
 }
 
 /// Where an annotated screenshot is saved: the folder of `[markup] screenshots`, else niri's screenshot path, else
@@ -302,9 +301,8 @@ pub fn screenshot_path(folder_setting: Option<String>) -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_default();
     let expand = |p: &str| if let Some(r) = p.strip_prefix("~/") { format!("{home}/{r}") } else { p.to_string() };
     let pattern = niri_screenshot_pattern()
-        .map(|p| expand(&p))
-        .unwrap_or_else(|| format!("{home}/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"));
-    let mut path = PathBuf::from(strftime(&pattern, &local_now()));
+        .map_or_else(|| format!("{home}/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"), |p| expand(&p));
+    let mut path = PathBuf::from(strftime(&pattern, crate::sys::local_now()));
     if let Some(dir) = folder_setting.filter(|d| !d.trim().is_empty()) {
         path = PathBuf::from(expand(dir.trim())).join(path.file_name().unwrap_or_default());
     }
@@ -313,7 +311,7 @@ pub fn screenshot_path(folder_setting: Option<String>) -> PathBuf {
     }
     let (stem, ext) = (
         path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-        path.extension().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "png".into()),
+        path.extension().map_or_else(|| "png".into(), |s| s.to_string_lossy().into_owned()),
     );
     let mut n = 1;
     while path.exists() {
@@ -329,9 +327,7 @@ mod screenshot_tests {
 
     #[test]
     fn patterns_take_the_time() {
-        let mut t: libc::tm = unsafe { std::mem::zeroed() };
-        (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec) = (126, 10, 28, 9, 5, 7);
-        assert_eq!(strftime("Shot %Y-%m-%d %H-%M-%S.png", &t), "Shot 2026-11-28 09-05-07.png");
+        assert_eq!(strftime("Shot %Y-%m-%d %H-%M-%S.png", [2026, 11, 28, 9, 5, 7]), "Shot 2026-11-28 09-05-07.png");
     }
 }
 

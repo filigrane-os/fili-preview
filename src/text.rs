@@ -1,6 +1,7 @@
 // Text documents: plain text and Markdown as they are (QML renders Markdown), source code highlighted. The colours are not
 // written here: each token gets a placeholder (%k% keyword, %s% string...) that the window replaces with the colours of the
 // current theme, so that a change of light or dark mode needs no new parse.
+use std::fmt::Write as _;
 use std::path::Path;
 
 use syntect::parsing::{BasicScopeStackOp, ParseState, Scope, ScopeStack, SyntaxReference, SyntaxSet};
@@ -20,7 +21,7 @@ fn read(path: &Path) -> Result<String, String> {
     let cut = bytes.len() > MAX_BYTES;
     let mut text = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_BYTES)]).into_owned();
     if cut {
-        text.push_str(&format!("\n\n… ({})", crate::i18n::tr("the rest of the file is not shown")));
+        let _ = write!(text, "\n\n… ({})", crate::i18n::tr("the rest of the file is not shown"));
     }
     Ok(text)
 }
@@ -98,12 +99,9 @@ pub fn highlight(path: &Path, text: &str) -> String {
     let mut out = String::with_capacity(text.len() * 2);
     out.push_str("<pre>");
     for line in text.split_inclusive('\n') {
-        let ops = match state.parse_line(line, set) {
-            Ok(ops) => ops,
-            Err(_) => {
-                escape(line, &mut out);
-                continue;
-            }
+        let Ok(ops) = state.parse_line(line, set) else {
+            escape(line, &mut out);
+            continue;
         };
         let mut at = 0;
         for (i, op) in ops {
@@ -125,7 +123,7 @@ fn emit(piece: &str, stack: &ScopeStack, out: &mut String) {
     if cat.is_empty() {
         escape(piece, out);
     } else {
-        out.push_str(&format!("<span style=\"color:%{cat}%\">"));
+        let _ = write!(out, "<span style=\"color:%{cat}%\">");
         escape(piece, out);
         out.push_str("</span>");
     }

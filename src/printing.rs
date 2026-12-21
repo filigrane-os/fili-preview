@@ -1,6 +1,8 @@
 // The Print panel: the printers CUPS knows (`lpstat`), the options their driver offers (`lpoptions -l`), the PDF that goes
 // to the printer, laid out on the chosen paper, and the job (`lp`). No CUPS library: the commands of the `cups` package,
 // optional; without them the panel says printing needs CUPS and still saves a PDF.
+// PDF object numbers and picture sizes in u16/u32: bounded by the pages of one print job
+#![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -56,7 +58,7 @@ fn parse_option(line: &str) -> Option<(String, Vec<String>, String)> {
         })
         .collect::<Vec<_>>();
     if default.is_empty() {
-        default = choices.first()?.clone();
+        default.clone_from(choices.first()?);
     }
     Some((key, choices, default))
 }
@@ -304,13 +306,13 @@ pub fn paged_pdf(path: &Path, page: (f32, f32, f32), dest: &str) -> Result<(), S
     let id = u32::MAX / 2 + NEXT.fetch_add(1, Ordering::Relaxed);
     engine::call(move |mu| {
         mu.open(id, &file)?;
-        let r = mu.relayout(id, page.0, page.1, page.2).and_then(|_| mu.write_pdf(id, &dest));
+        let r = mu.relayout(id, page.0, page.1, page.2).and_then(|()| mu.write_pdf(id, &dest));
         mu.close(id);
         r
     })
 }
 
-/// An HTML page (text, Markdown, code, table, font specimen: see printable::html) laid out on `page` and written as a PDF;
+/// An HTML page (text, Markdown, code, table, font specimen: see `printable::html`) laid out on `page` and written as a PDF;
 /// what it links to (pictures, the font of a specimen) is read from the folder of `source`
 pub fn html_pdf(html: &str, source: &Path, page: (f32, f32, f32), dest: &str) -> Result<(), String> {
     let dir = source.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| ".".to_string(), |p| p.display().to_string());
@@ -324,7 +326,7 @@ pub fn html_pdf(html: &str, source: &Path, page: (f32, f32, f32), dest: &str) ->
     })
 }
 
-/// A picture as a one-page PDF. MuPDF reads PNG, JPEG, GIF, TIFF, BMP, SVG...; the others are decoded here (WebP, ICO by the
+/// A picture as a one-page PDF. `MuPDF` reads PNG, JPEG, GIF, TIFF, BMP, SVG...; the others are decoded here (WebP, ICO by the
 /// image crate, a RAW photo by the JPEG it carries, AVIF / HEIC / JPEG XL by the image plugins of Qt) and handed over as PNG.
 pub fn picture_pdf(path: &Path, dest: &str) -> Result<(), String> {
     let write = |file: String| {
@@ -375,6 +377,7 @@ pub fn prepare_all(paths: &[std::path::PathBuf], paper: &str, landscape: bool, d
                 None => pieces.push((p.display().to_string(), false)),
             }
         }
+        // Copies for the MuPDF worker: `pieces` still lists the temporary files removed afterwards
         let (first, rest) = (pieces[0].0.clone(), pieces[1..].iter().map(|(p, _)| p.clone()).collect::<Vec<_>>());
         let id = u32::MAX / 2 + NEXT.fetch_add(1, Ordering::Relaxed);
         let out = dest.to_string();
@@ -392,7 +395,7 @@ pub fn prepare_all(paths: &[std::path::PathBuf], paper: &str, landscape: bool, d
                 mu.write_pdf(id, &out)
             })();
             mu.close(id);
-            r.map(|_| out)
+            r.map(|()| out)
         })
     })();
     for (p, ours) in &pieces {
@@ -461,7 +464,7 @@ print-color-mode/Color Mode: monochrome *color\n";
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("mail.html");
         std::fs::write(&f, "<p>x</p>").unwrap();
-        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let a = |v: &[&str]| v.iter().map(std::string::ToString::to_string).collect::<Vec<_>>();
         let j = job_from_args(&a(&["--title", "Hello", "--app", "fili-mail", "--remove", f.to_str().unwrap()])).unwrap();
         assert_eq!(j, json!({ "path": f.to_str().unwrap(), "title": "Hello", "app": "fili-mail", "remove": true }));
         // Several files: one job, the first as `path`, all in `paths`, the title says how many more
@@ -500,7 +503,7 @@ print-color-mode/Color Mode: monochrome *color\n";
             })
             .unwrap()
         };
-        assert_eq!(pages(&[a.clone()], "one.pdf"), 1);
+        assert_eq!(pages(std::slice::from_ref(&a), "one.pdf"), 1);
         assert_eq!(pages(&[a, b], "two.pdf"), 2);
         // No piece is left behind
         assert!(std::fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().contains(".0.pdf")));
@@ -510,6 +513,7 @@ print-color-mode/Color Mode: monochrome *color\n";
     // Every kind of file Épreuve opens is laid out as a PDF of at least one page (Print, Export as PDF)
     #[test]
     fn every_kind_becomes_a_pdf() {
+        use image::ImageFormat as F;
         let dir = std::env::temp_dir().join(format!("ep-kinds-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let picture = |format| {
@@ -519,7 +523,6 @@ print-color-mode/Color Mode: monochrome *color\n";
                 .unwrap();
             b
         };
-        use image::ImageFormat as F;
         let mut files: Vec<(&str, Vec<u8>)> = vec![
             ("notes.txt", b"Hello\tworld\n<not a tag> & more\n".to_vec()),
             ("app.log", b"\x1b[31mred\x1b[0m line\n".to_vec()),
@@ -573,7 +576,7 @@ print-color-mode/Color Mode: monochrome *color\n";
         let crc = {
             let mut c = !0u32;
             for &b in png {
-                c ^= b as u32;
+                c ^= u32::from(b);
                 for _ in 0..8 {
                     c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
                 }
