@@ -150,7 +150,7 @@ pub fn load(path: &Path, sep: Option<char>) -> Result<String, String> {
 fn column_name(mut i: usize) -> String {
     let mut s = String::new();
     loop {
-        s.insert(0, (b'A' + (i % 26) as u8) as char);
+        s.insert(0, char::from(b'A' + u8::try_from(i % 26).unwrap_or(0)));
         if i < 26 {
             return s;
         }
@@ -160,6 +160,10 @@ fn column_name(mut i: usize) -> String {
 
 /// A font file as JSON: {family, style, full, version, designer, copyright, licence, glyphs, faces, monospaced}
 pub fn font(path: &Path) -> Result<String, String> {
+    use ttf_parser::name_id::{
+        COPYRIGHT_NOTICE, DESIGNER, FAMILY, FULL_NAME, LICENSE, LICENSE_URL, SUBFAMILY, TYPOGRAPHIC_FAMILY,
+        TYPOGRAPHIC_SUBFAMILY, VERSION,
+    };
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     let faces = ttf_parser::fonts_in_collection(&data).unwrap_or(1);
     let face =
@@ -178,7 +182,6 @@ pub fn font(path: &Path) -> Result<String, String> {
         }
         best.unwrap_or_default()
     };
-    use ttf_parser::name_id::*;
     let family = Some(name(TYPOGRAPHIC_FAMILY)).filter(|s| !s.is_empty()).unwrap_or_else(|| name(FAMILY));
     let style = Some(name(TYPOGRAPHIC_SUBFAMILY)).filter(|s| !s.is_empty()).unwrap_or_else(|| name(SUBFAMILY));
     Ok(json!({

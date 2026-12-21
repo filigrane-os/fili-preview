@@ -166,12 +166,22 @@ fn owned(p: *mut c_char) -> Option<String> {
     }
     // SAFETY: a malloc'd NUL-terminated string of the shim, freed here once
     let s = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+    // SAFETY: allocated by the shim and freed exactly once, here
     unsafe { ep_free(p.cast()) };
     Some(s)
 }
 
 fn text_of(p: *const c_char) -> String {
-    if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned() }
+    if p.is_null() {
+        return String::new();
+    }
+    // SAFETY: not null: a NUL-terminated string of the shim, alive during this copy
+    unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+}
+
+/// A negative result of the shim is its last error
+fn check(r: c_int) -> Result<(), String> {
+    if r < 0 { Err(last_error()) } else { Ok(()) }
 }
 
 fn c_string(s: &str) -> Result<CString, String> {
@@ -179,6 +189,7 @@ fn c_string(s: &str) -> Result<CString, String> {
 }
 
 pub fn version() -> String {
+    // SAFETY: no precondition: the shim returns a static string
     text_of(unsafe { ep_version() })
 }
 
@@ -237,7 +248,7 @@ pub struct Pixels {
     pub data: Vec<u8>,
 }
 
-/// One MuPDF context and its documents, by number
+/// One `MuPDF` context and its documents, by number
 pub struct Mu {
     ctx: *mut FzContext,
     docs: HashMap<u32, *mut FzDocument>,
@@ -246,14 +257,17 @@ pub struct Mu {
 impl Drop for Mu {
     fn drop(&mut self) {
         for (_, d) in self.docs.drain() {
+            // SAFETY: `Mu` owns this pointer and drops it once: it was just taken out of (or never put in) `docs`
             unsafe { ep_drop_doc(self.ctx, d) };
         }
+        // SAFETY: `Mu` owns this pointer and drops it once: it was just taken out of (or never put in) `docs`
         unsafe { ep_drop_context(self.ctx) };
     }
 }
 
 impl Mu {
     pub fn new() -> Result<Mu, String> {
+        // SAFETY: no precondition; a null result is checked
         let ctx = unsafe { ep_new_context() };
         if ctx.is_null() { Err(last_error()) } else { Ok(Mu { ctx, docs: HashMap::new() }) }
     }
@@ -262,18 +276,16 @@ impl Mu {
         self.docs.get(&id).copied().ok_or_else(|| format!("no document {id}"))
     }
 
-    fn check(&self, r: c_int) -> Result<(), String> {
-        if r < 0 { Err(last_error()) } else { Ok(()) }
-    }
-
     pub fn open(&mut self, id: u32, path: &str) -> Result<(), String> {
         let p = c_string(path)?;
         let (w, h, em) = REFLOW;
+        // SAFETY: `ctx` is live (owned by `Mu`, used on this thread only); the inputs outlive the call
         let d = unsafe { ep_open(self.ctx, p.as_ptr(), w, h, em) };
         if d.is_null() {
             return Err(last_error());
         }
         if let Some(old) = self.docs.insert(id, d) {
+            // SAFETY: `Mu` owns this pointer and drops it once: it was just taken out of (or never put in) `docs`
             unsafe { ep_drop_doc(self.ctx, old) };
         }
         Ok(())
@@ -283,22 +295,26 @@ impl Mu {
     pub fn open_html(&mut self, id: u32, html: &str, dir: &str, page: (f32, f32, f32)) -> Result<(), String> {
         let dir = c_string(dir)?;
         let (w, h, em) = page;
+        // SAFETY: `ctx` is live (owned by `Mu`, used on this thread only); the inputs outlive the call
         let d = unsafe { ep_open_html(self.ctx, html.as_ptr().cast(), html.len(), dir.as_ptr(), w, h, em) };
         if d.is_null() {
             return Err(last_error());
         }
         if let Some(old) = self.docs.insert(id, d) {
+            // SAFETY: `Mu` owns this pointer and drops it once: it was just taken out of (or never put in) `docs`
             unsafe { ep_drop_doc(self.ctx, old) };
         }
         Ok(())
     }
 
     pub fn new_pdf(&mut self, id: u32) -> Result<(), String> {
+        // SAFETY: `ctx` is live (owned by `Mu`, used on this thread only); the inputs outlive the call
         let d = unsafe { ep_new_pdf(self.ctx) };
         if d.is_null() {
             return Err(last_error());
         }
         if let Some(old) = self.docs.insert(id, d) {
+            // SAFETY: `Mu` owns this pointer and drops it once: it was just taken out of (or never put in) `docs`
             unsafe { ep_drop_doc(self.ctx, old) };
         }
         Ok(())
@@ -306,35 +322,41 @@ impl Mu {
 
     pub fn close(&mut self, id: u32) {
         if let Some(d) = self.docs.remove(&id) {
+            // SAFETY: `Mu` owns this pointer and drops it once: it was just taken out of (or never put in) `docs`
             unsafe { ep_drop_doc(self.ctx, d) };
         }
     }
 
     pub fn relayout(&mut self, id: u32, w: f32, h: f32, em: f32) -> Result<(), String> {
         let d = self.doc(id)?;
-        self.check(unsafe { ep_relayout(self.ctx, d, w, h, em) })
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_relayout(self.ctx, d, w, h, em) })
     }
 
     pub fn needs_password(&self, id: u32) -> Result<bool, String> {
         let d = self.doc(id)?;
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
         let r = unsafe { ep_needs_password(self.ctx, d) };
-        self.check(r).map(|_| r > 0)
+        check(r).map(|()| r > 0)
     }
 
     pub fn authenticate(&self, id: u32, password: &str) -> Result<bool, String> {
         let d = self.doc(id)?;
         let p = c_string(password)?;
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
         let r = unsafe { ep_authenticate(self.ctx, d, p.as_ptr()) };
-        self.check(r).map(|_| r > 0)
+        check(r).map(|()| r > 0)
     }
 
     pub fn count(&self, id: u32) -> Result<i32, String> {
         let d = self.doc(id)?;
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
         let n = unsafe { ep_count(self.ctx, d) };
-        self.check(n).map(|_| n)
+        check(n).map(|()| n)
     }
 
     pub fn is_pdf(&self, id: u32) -> bool {
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
         self.doc(id).is_ok_and(|d| unsafe { ep_is_pdf(self.ctx, d) } != 0)
     }
 
@@ -342,20 +364,23 @@ impl Mu {
     pub fn page_sizes(&self, id: u32) -> Result<Vec<[f32; 2]>, String> {
         let d = self.doc(id)?;
         let n = self.count(id)?.max(0);
-        let mut out = vec![0f32; 2 * n as usize];
-        self.check(unsafe { ep_page_sizes(self.ctx, d, n, out.as_mut_ptr()) })?;
+        let mut out = vec![0f32; 2 * usize::try_from(n).unwrap_or(0)];
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_page_sizes(self.ctx, d, n, out.as_mut_ptr()) })?;
         Ok(out.chunks(2).map(|c| if c[0] >= 1.0 && c[1] >= 1.0 { [c[0], c[1]] } else { [612.0, 792.0] }).collect())
     }
 
     pub fn bounds(&self, id: u32, page: i32) -> Result<[f32; 4], String> {
         let d = self.doc(id)?;
         let mut out = [0f32; 4];
-        self.check(unsafe { ep_page_bounds(self.ctx, d, page, out.as_mut_ptr()) }).map(|_| out)
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_page_bounds(self.ctx, d, page, out.as_mut_ptr()) }).map(|()| out)
     }
 
     pub fn metadata(&self, id: u32, key: &str) -> Option<String> {
         let d = self.doc(id).ok()?;
         let k = c_string(key).ok()?;
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
         owned(unsafe { ep_metadata(self.ctx, d, k.as_ptr()) })
     }
 
@@ -364,13 +389,15 @@ impl Mu {
         let d = self.doc(id)?;
         let (cx, cy, cw, ch) = clip.unwrap_or((0, 0, 0, 0));
         let (mut w, mut h) = (0, 0);
-        let p = unsafe { ep_render(self.ctx, d, page, scale, 0, cx, cy, cw, ch, &mut w, &mut h) };
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        let p = unsafe { ep_render(self.ctx, d, page, scale, 0, cx, cy, cw, ch, &raw mut w, &raw mut h) };
         if p.is_null() {
             return Err(last_error());
         }
-        let len = (w as usize) * (h as usize) * 4;
+        let len = usize::try_from(w).unwrap_or(0) * usize::try_from(h).unwrap_or(0) * 4;
         // SAFETY: the shim returns w * h * 4 malloc'd bytes, copied then freed once
         let data = unsafe { std::slice::from_raw_parts(p, len) }.to_vec();
+        // SAFETY: allocated by the shim and freed exactly once, here
         unsafe { ep_free(p.cast()) };
         Ok(Pixels { w, h, data })
     }
@@ -378,15 +405,22 @@ impl Mu {
     pub fn chars(&self, id: u32, page: i32) -> Result<Vec<Char>, String> {
         let d = self.doc(id)?;
         let mut n = 0;
-        let p = unsafe { ep_chars(self.ctx, d, page, &mut n) };
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        let p = unsafe { ep_chars(self.ctx, d, page, &raw mut n) };
         if p.is_null() {
             return Err(last_error());
         }
-        let raw = unsafe { std::slice::from_raw_parts(p, n as usize) };
+        // SAFETY: the shim returned that many initialised records at `p` (checked not null), freed only after this copy
+        let raw = unsafe { std::slice::from_raw_parts(p, usize::try_from(n).unwrap_or(0)) };
         let out = raw
             .iter()
-            .map(|r| Char { c: char::from_u32(r.c as u32).unwrap_or('\u{fffd}'), line: r.line, rect: [r.x0, r.y0, r.x1, r.y1] })
+            .map(|r| Char {
+                c: u32::try_from(r.c).ok().and_then(char::from_u32).unwrap_or('\u{fffd}'),
+                line: r.line,
+                rect: [r.x0, r.y0, r.x1, r.y1],
+            })
             .collect();
+        // SAFETY: allocated by the shim and freed exactly once, here
         unsafe { ep_free(p.cast()) };
         Ok(out)
     }
@@ -394,15 +428,18 @@ impl Mu {
     pub fn outline(&self, id: u32) -> Result<Vec<OutlineEntry>, String> {
         let d = self.doc(id)?;
         let mut n = 0;
-        let p = unsafe { ep_outline_entries(self.ctx, d, &mut n) };
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        let p = unsafe { ep_outline_entries(self.ctx, d, &raw mut n) };
         if p.is_null() {
             return Ok(Vec::new());
         }
-        let raw = unsafe { std::slice::from_raw_parts(p, n as usize) };
+        // SAFETY: the shim returned that many initialised records at `p` (checked not null), freed only after this copy
+        let raw = unsafe { std::slice::from_raw_parts(p, usize::try_from(n).unwrap_or(0)) };
         let out = raw
             .iter()
             .map(|r| OutlineEntry { level: r.level, page: r.page, y: r.y, title: text_of(r.title), uri: text_of(r.uri) })
             .collect();
+        // SAFETY: allocated by the shim and freed exactly once, here
         unsafe { ep_free_outline(p, n) };
         Ok(out)
     }
@@ -410,71 +447,86 @@ impl Mu {
     pub fn links(&self, id: u32, page: i32) -> Result<Vec<Link>, String> {
         let d = self.doc(id)?;
         let mut n = 0;
-        let p = unsafe { ep_links(self.ctx, d, page, &mut n) };
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        let p = unsafe { ep_links(self.ctx, d, page, &raw mut n) };
         if p.is_null() {
             return Err(last_error());
         }
-        let raw = unsafe { std::slice::from_raw_parts(p, n as usize) };
+        // SAFETY: the shim returned that many initialised records at `p` (checked not null), freed only after this copy
+        let raw = unsafe { std::slice::from_raw_parts(p, usize::try_from(n).unwrap_or(0)) };
         let out =
             raw.iter().map(|r| Link { rect: [r.x0, r.y0, r.x1, r.y1], page: r.page, y: r.y, uri: text_of(r.uri) }).collect();
+        // SAFETY: allocated by the shim and freed exactly once, here
         unsafe { ep_free_links(p, n) };
         Ok(out)
     }
 
     pub fn rotate_page(&mut self, id: u32, page: i32, delta: i32) -> Result<(), String> {
         let d = self.doc(id)?;
-        self.check(unsafe { ep_pdf_rotate(self.ctx, d, page, delta) })
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_pdf_rotate(self.ctx, d, page, delta) })
     }
 
     pub fn delete_page(&mut self, id: u32, page: i32) -> Result<(), String> {
         let d = self.doc(id)?;
-        self.check(unsafe { ep_pdf_delete(self.ctx, d, page) })
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_pdf_delete(self.ctx, d, page) })
     }
 
     pub fn rearrange(&mut self, id: u32, pages: &[i32]) -> Result<(), String> {
         let d = self.doc(id)?;
-        self.check(unsafe { ep_pdf_rearrange(self.ctx, d, pages.len() as c_int, pages.as_ptr()) })
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        let n = c_int::try_from(pages.len()).map_err(|_| "too many pages".to_string())?;
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; `pages` holds `n` numbers
+        check(unsafe { ep_pdf_rearrange(self.ctx, d, n, pages.as_ptr()) })
     }
 
     /// Copies page `from` of document `src` into `dst` at `to` (-1: the end): grafted from a PDF, redrawn from anything else
     pub fn copy_page(&mut self, dst: u32, to: i32, src: u32, from: i32) -> Result<(), String> {
         let (d, s) = (self.doc(dst)?, self.doc(src)?);
         let r = if self.is_pdf(src) {
+            // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
             unsafe { ep_pdf_graft(self.ctx, d, to, s, from) }
         } else {
+            // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
             unsafe { ep_pdf_add_rendered(self.ctx, d, to, s, from) }
         };
-        self.check(r)
+        check(r)
     }
 
     pub fn unsaved(&self, id: u32) -> bool {
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
         self.doc(id).is_ok_and(|d| unsafe { ep_pdf_unsaved(self.ctx, d) } != 0)
     }
 
     pub fn save_pdf(&mut self, id: u32, path: &str, clean: bool, strip: bool) -> Result<(), String> {
         let d = self.doc(id)?;
         let p = c_string(path)?;
-        self.check(unsafe { ep_pdf_save(self.ctx, d, p.as_ptr(), clean as c_int, strip as c_int) })
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_pdf_save(self.ctx, d, p.as_ptr(), c_int::from(clean), c_int::from(strip)) })
     }
 
     /// The PDF as it is now (edits included), unencrypted: what "Reduce File Size" works on
     pub fn save_plain(&mut self, id: u32, path: &str) -> Result<(), String> {
         let d = self.doc(id)?;
         let p = c_string(path)?;
-        self.check(unsafe { ep_pdf_save_plain(self.ctx, d, p.as_ptr()) })
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_pdf_save_plain(self.ctx, d, p.as_ptr()) })
     }
 
-    /// One step of the reduction of the PDF file `src` into `dest` (see ep_pdf_reduce); needs no open document, so a context
+    /// One step of the reduction of the PDF file `src` into `dest` (see `ep_pdf_reduce`); needs no open document, so a context
     /// of its own on another thread runs it while the worker keeps rendering
     pub fn reduce_pdf(&mut self, src: &str, dest: &str, dpi: i32, quality: i32, lossy_all: bool) -> Result<(), String> {
         let (s, d) = (c_string(src)?, c_string(dest)?);
-        self.check(unsafe { ep_pdf_reduce(self.ctx, s.as_ptr(), d.as_ptr(), dpi, quality, lossy_all as c_int) })
+        // SAFETY: `ctx` is live (owned by `Mu`); the paths are NUL-terminated C strings alive for the call
+        check(unsafe { ep_pdf_reduce(self.ctx, s.as_ptr(), d.as_ptr(), dpi, quality, c_int::from(lossy_all)) })
     }
 
     pub fn write_pdf(&mut self, id: u32, path: &str) -> Result<(), String> {
         let d = self.doc(id)?;
         let p = c_string(path)?;
-        self.check(unsafe { ep_write_pdf(self.ctx, d, p.as_ptr()) })
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_write_pdf(self.ctx, d, p.as_ptr()) })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -495,6 +547,8 @@ impl Mu {
         let d = self.doc(id)?;
         let t = c_string(text)?;
         let f = c_string(font)?;
+        let pairs = c_int::try_from(points.len() / 2).map_err(|_| "too many points".to_string())?;
+        // SAFETY: `ctx` and `d` are live (owned by `Mu`); `points` holds len / 2 pairs, and the strings outlive the call
         let r = unsafe {
             ep_annot_add(
                 self.ctx,
@@ -502,7 +556,7 @@ impl Mu {
                 page,
                 kind,
                 points.as_ptr(),
-                (points.len() / 2) as c_int,
+                pairs,
                 rgb.as_ptr(),
                 opacity,
                 width,
@@ -512,17 +566,19 @@ impl Mu {
                 align,
             )
         };
-        self.check(r).map(|_| r)
+        check(r).map(|()| r)
     }
 
     pub fn annots(&self, id: u32, page: i32) -> Result<Vec<Annot>, String> {
         let d = self.doc(id)?;
         let mut n = 0;
-        let p = unsafe { ep_annots(self.ctx, d, page, &mut n) };
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        let p = unsafe { ep_annots(self.ctx, d, page, &raw mut n) };
         if p.is_null() {
             return if n == 0 { Ok(Vec::new()) } else { Err(last_error()) };
         }
-        let raw = unsafe { std::slice::from_raw_parts(p, n as usize) };
+        // SAFETY: the shim returned that many initialised records at `p` (checked not null), freed only after this copy
+        let raw = unsafe { std::slice::from_raw_parts(p, usize::try_from(n).unwrap_or(0)) };
         let out = raw
             .iter()
             .map(|r| Annot {
@@ -535,18 +591,20 @@ impl Mu {
                 align: r.align,
             })
             .collect();
+        // SAFETY: allocated by the shim and freed exactly once, here
         unsafe { ep_free_annots(p, n) };
         Ok(out)
     }
 
     pub fn delete_annot(&mut self, id: u32, page: i32, index: i32) -> Result<(), String> {
         let d = self.doc(id)?;
-        self.check(unsafe { ep_annot_delete(self.ctx, d, page, index) })
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_annot_delete(self.ctx, d, page, index) })
     }
 
     /// Redacts page `page`: the boxes `rects` (corners in points, two per box) added to the redaction boxes already there,
-    /// then everything under them removed, as one step of Undo. MuPDF's removal is checked (the text under the boxes gone,
-    /// the text around them still there and in place); when it failed (MuPDF 1.28 misplaces text drawn with TL and T* when it
+    /// then everything under them removed, as one step of Undo. `MuPDF`'s removal is checked (the text under the boxes gone,
+    /// the text around them still there and in place); when it failed (`MuPDF` 1.28 misplaces text drawn with TL and T* when it
     /// rewrites a page), the step is undone and the page is redacted as a picture instead: rendered at 300 dpi with the boxes
     /// burned into its pixels, nothing left under them. Some(true) when the page became a picture, Some(false) when the text
     /// was redacted in place, None when there was no box.
@@ -580,9 +638,11 @@ impl Mu {
         let b = self.bounds(id, page)?;
         let scale = 300.0 / 72.0;
         let px = self.render(id, page, scale, None)?;
-        let (w, h) = (px.w as u32, px.h as u32);
+        let (w, h) = (u32::try_from(px.w).unwrap_or(0), u32::try_from(px.h).unwrap_or(0));
         let mut img = image::RgbaImage::from_raw(w, h, px.data).ok_or("bad rendering")?;
         for r in boxes {
+            // Not negative (max), and saturating above u32::MAX before the min: the cast cannot go wrong
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let to = |v: f32, o: f32, max: u32| (((v - o) * scale).round().max(0.0) as u32).min(max);
             let (x0, y0, x1, y1) = (to(r[0], b[0], w), to(r[1], b[1], h), to(r[2], b[0], w), to(r[3], b[1], h));
             for y in y0..y1 {
@@ -612,17 +672,20 @@ impl Mu {
 
     pub fn apply_redactions(&mut self, id: u32, page: i32) -> Result<(), String> {
         let d = self.doc(id)?;
-        self.check(unsafe { ep_apply_redactions(self.ctx, d, page) })
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_apply_redactions(self.ctx, d, page) })
     }
 
     pub fn widgets(&self, id: u32, page: i32) -> Result<Vec<Widget>, String> {
         let d = self.doc(id)?;
         let mut n = 0;
-        let p = unsafe { ep_widgets(self.ctx, d, page, &mut n) };
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        let p = unsafe { ep_widgets(self.ctx, d, page, &raw mut n) };
         if p.is_null() {
             return if n == 0 { Ok(Vec::new()) } else { Err(last_error()) };
         }
-        let raw = unsafe { std::slice::from_raw_parts(p, n as usize) };
+        // SAFETY: the shim returned that many initialised records at `p` (checked not null), freed only after this copy
+        let raw = unsafe { std::slice::from_raw_parts(p, usize::try_from(n).unwrap_or(0)) };
         let out = raw
             .iter()
             .map(|r| Widget {
@@ -633,6 +696,7 @@ impl Mu {
                 options: text_of(r.options).lines().map(String::from).filter(|s| !s.is_empty()).collect(),
             })
             .collect();
+        // SAFETY: allocated by the shim and freed exactly once, here
         unsafe { ep_free_widgets(p, n) };
         Ok(out)
     }
@@ -641,31 +705,37 @@ impl Mu {
     pub fn edit<R>(&mut self, id: u32, label: &str, f: impl FnOnce(&mut Mu) -> Result<R, String>) -> Result<R, String> {
         let d = self.doc(id)?;
         let l = c_string(label)?;
-        self.check(unsafe { ep_pdf_begin(self.ctx, d, l.as_ptr()) })?;
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_pdf_begin(self.ctx, d, l.as_ptr()) })?;
         let r = f(self);
-        unsafe { ep_pdf_end(self.ctx, d, r.is_ok() as c_int) };
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        unsafe { ep_pdf_end(self.ctx, d, c_int::from(r.is_ok())) };
         r
     }
 
     pub fn can_undo(&self, id: u32, redo: bool) -> bool {
-        self.doc(id).is_ok_and(|d| unsafe { ep_pdf_can(self.ctx, d, redo as c_int) } > 0)
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        self.doc(id).is_ok_and(|d| unsafe { ep_pdf_can(self.ctx, d, c_int::from(redo)) } > 0)
     }
 
     /// Steps done in the undo journal (-1: unknown): equal before and after means nothing was edited in between
     pub fn journal_pos(&self, id: u32) -> i32 {
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
         self.doc(id).map_or(-1, |d| unsafe { ep_pdf_journal_pos(self.ctx, d) })
     }
 
     pub fn undo(&mut self, id: u32, redo: bool) -> Result<(), String> {
         let d = self.doc(id)?;
-        self.check(unsafe { ep_pdf_step(self.ctx, d, redo as c_int) })
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_pdf_step(self.ctx, d, c_int::from(redo)) })
     }
 
     /// Sets a text or choice field; `None` toggles a check box or radio button
     pub fn set_widget(&mut self, id: u32, page: i32, index: i32, value: Option<&str>) -> Result<(), String> {
         let d = self.doc(id)?;
         let v = value.map(c_string).transpose()?;
-        self.check(unsafe { ep_widget_set(self.ctx, d, page, index, v.as_ref().map_or(std::ptr::null(), |v| v.as_ptr())) })
+        // SAFETY: `ctx` and `d` are live: `Mu` owns them and frees them only in `close` and `drop`; the other arguments outlive the call
+        check(unsafe { ep_widget_set(self.ctx, d, page, index, v.as_ref().map_or(std::ptr::null(), |v| v.as_ptr())) })
     }
 }
 
@@ -674,7 +744,7 @@ impl Mu {
 /// same place (within 2 points). Characters across the edge of a box may go or stay. Spaces are not counted.
 pub fn redaction_held(before: &[Char], after: &[Char], boxes: &[[f32; 4]]) -> bool {
     let inside = |c: &Char| {
-        let (x, y) = ((c.rect[0] + c.rect[2]) / 2.0, (c.rect[1] + c.rect[3]) / 2.0);
+        let (x, y) = (f32::midpoint(c.rect[0], c.rect[2]), f32::midpoint(c.rect[1], c.rect[3]));
         boxes.iter().any(|b| x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])
     };
     let touches = |c: &Char| boxes.iter().any(|b| c.rect[0] < b[2] && c.rect[2] > b[0] && c.rect[1] < b[3] && c.rect[3] > b[1]);
@@ -700,9 +770,12 @@ pub fn redaction_held(before: &[Char], after: &[Char], boxes: &[[f32; 4]]) -> bo
     expected[i..].iter().all(|(_, must)| !must)
 }
 
+// Test pages and pixels: small numbers
 #[cfg(test)]
+#[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     /// The sizes read from the page tree are those of the loaded pages (crop box, rotation), for every kind of page
     #[test]
@@ -769,14 +842,14 @@ mod tests {
         let mut offs = Vec::new();
         for (i, o) in objs.iter().enumerate() {
             offs.push(pdf.len());
-            pdf.push_str(&format!("{} 0 obj\n{o}\nendobj\n", i + 1));
+            let _ = write!(pdf, "{} 0 obj\n{o}\nendobj\n", i + 1);
         }
         let x = pdf.len();
-        pdf.push_str(&format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1));
+        let _ = write!(pdf, "xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1);
         for o in offs {
-            pdf.push_str(&format!("{o:010} 00000 n \n"));
+            let _ = writeln!(pdf, "{o:010} 00000 n ");
         }
-        pdf.push_str(&format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n", objs.len() + 1));
+        let _ = write!(pdf, "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n", objs.len() + 1);
         std::fs::write(path, pdf).unwrap();
     }
 
@@ -821,7 +894,7 @@ mod tests {
         );
     }
 
-    /// Text drawn with a leading and T* / ' (ReportLab and many generators): MuPDF 1.28 sends the lines off the page when it
+    /// Text drawn with a leading and T* / ' (`ReportLab` and many generators): `MuPDF` 1.28 sends the lines off the page when it
     /// rewrites it, so the page is redacted as a picture: nothing under the box, the page still readable
     #[test]
     fn a_redaction_mupdf_gets_wrong_becomes_a_picture() {
@@ -833,7 +906,7 @@ mod tests {
 
     /// `EPREUVE_BENCH=FILE cargo test --release bench_page_sizes -- --ignored --nocapture`
     #[test]
-    #[ignore]
+    #[ignore = "a benchmark on a file given by EPREUVE_BENCH"]
     fn bench_page_sizes() {
         let path = std::env::var("EPREUVE_BENCH").unwrap();
         let mut mu = Mu::new().unwrap();

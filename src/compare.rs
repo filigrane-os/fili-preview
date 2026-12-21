@@ -19,9 +19,10 @@ pub const MAX_CHANGES: usize = 2000;
 fn words(pages: &[String]) -> (Vec<&str>, Vec<i32>) {
     let (mut w, mut p) = (Vec::new(), Vec::new());
     for (i, text) in pages.iter().enumerate() {
+        let page = i32::try_from(i).unwrap_or(i32::MAX);
         for word in text.split_whitespace() {
             w.push(word);
-            p.push(i as i32);
+            p.push(page);
         }
     }
     (w, p)
@@ -70,21 +71,25 @@ pub const MAX_ROWS: usize = 6000;
 fn lines(pages: &[String]) -> (Vec<String>, Vec<i32>) {
     let (mut l, mut p) = (Vec::new(), Vec::new());
     for (i, text) in pages.iter().enumerate() {
+        let page = i32::try_from(i).unwrap_or(i32::MAX);
         for line in text.lines() {
             let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
             if !line.is_empty() {
                 l.push(line);
-                p.push(i as i32);
+                p.push(page);
             }
         }
     }
     (l, p)
 }
 
+/// A run of words, `true` when it changed
+type Part = (String, bool);
+
 /// The words of `old` and `new` that differ: each line cut into parts, `true` on the changed words
-fn word_parts(old: &str, new: &str) -> (Vec<(String, bool)>, Vec<(String, bool)>) {
+fn word_parts(old: &str, new: &str) -> (Vec<Part>, Vec<Part>) {
     let diff = similar::TextDiff::from_words(old, new);
-    let (mut a, mut b): (Vec<(String, bool)>, Vec<(String, bool)>) = (Vec::new(), Vec::new());
+    let (mut a, mut b): (Vec<Part>, Vec<Part>) = (Vec::new(), Vec::new());
     let push = |v: &mut Vec<(String, bool)>, s: &str, changed: bool| match v.last_mut() {
         Some(last) if last.1 == changed => last.0.push_str(s),
         _ => v.push((s.to_string(), changed)),
@@ -194,7 +199,7 @@ mod tests {
     use super::*;
 
     fn pages(v: &[&str]) -> Vec<String> {
-        v.iter().map(|s| s.to_string()).collect()
+        v.iter().map(std::string::ToString::to_string).collect()
     }
 
     #[test]

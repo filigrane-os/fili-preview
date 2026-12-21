@@ -3,6 +3,20 @@
 // an open window (the menu of the fili-bar, the assistant, the tests).
 use fili_ui as _;
 
+// The cxx-qt bridge: its generated glue is unsafe by nature (cxx-qt-build accepts no attribute on the bridge itself, hence
+// on the module); the hand-written unsafe is the painted item (a QPainter pointer from Qt), each block with its SAFETY. The
+// generated constructor returns a Box and takes its arguments by value; the QML invokables take what QML passes (many
+// arguments). Geometry crosses between Qt's f64, i32 pixels and f32 points, bounded by the window and the page.
+#[allow(
+    unsafe_code,
+    clippy::unnecessary_box_returns,
+    clippy::needless_pass_by_value,
+    clippy::too_many_arguments,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
 mod bridge;
 mod compare;
 mod ctl;
@@ -21,6 +35,9 @@ mod table;
 mod text;
 mod theme;
 mod window;
+// The FFI calls without a safe wrapper (libc, a Qt symbol): the only unsafe code outside the cxx-qt bridge
+#[allow(unsafe_code)]
+mod sys;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 
@@ -104,8 +121,7 @@ fn main() {
                 return;
             }
         }
-        // SAFETY: nothing else runs yet (single thread, before Qt starts)
-        unsafe { std::env::set_var("FILI_PREVIEW_PRINT_JOB", job.to_string()) };
+        hand_over("FILI_PREVIEW_PRINT_JOB", &job.to_string());
     }
     // One window: a second launch hands its files to the open one and brings it to the front (--new-window: a tab moved out
     // of the window becomes its own window)
@@ -127,8 +143,7 @@ fn main() {
     // Without a platform theme, Qt draws its own file dialog; through the portal, Open… shows the desktop's file chooser
     // (Casier on Filigrane). Must be set before the application object exists.
     if std::env::var_os("QT_QPA_PLATFORMTHEME").is_none() {
-        // SAFETY: nothing else runs yet (single thread, before Qt starts)
-        unsafe { std::env::set_var("QT_QPA_PLATFORMTHEME", "xdgdesktopportal") };
+        hand_over("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
     }
     logs::init("fili-preview", "filigrane-os/fili-preview", env!("CARGO_PKG_VERSION"), theme::incidents_on());
     logs::capture_qt();
@@ -151,6 +166,14 @@ fn main() {
         std::process::exit(app.exec());
     }
 }
+/// Sets a variable of the environment for the window (and Qt) to read.
+#[allow(unsafe_code)]
+fn hand_over(key: &str, value: &str) {
+    // SAFETY: called from main before Qt starts, while the process has a single thread: nothing reads the environment
+    // at the same time
+    unsafe { std::env::set_var(key, value) };
+}
+
 #[cfg(test)]
 mod tests {
     use std::{collections::HashMap, fs};
@@ -193,7 +216,7 @@ mod tests {
         for (i, l) in lines.iter().enumerate() {
             // Declarations of the extern block end with ";" (the functions of the impl blocks end with "{")
             let Some(rest) = l.strip_prefix("fn ").filter(|_| l.ends_with(';')) else { continue };
-            let rust = rest.split('(').next().unwrap_or("");
+            let rust_name = rest.split('(').next().unwrap_or("");
             let mut attrs = Vec::new();
             let mut j = i;
             while j > 0 && lines[j - 1].starts_with("#[") {
@@ -204,20 +227,20 @@ mod tests {
             let camel = {
                 let mut out = String::new();
                 let mut up = false;
-                for c in rust.chars() {
+                for c in rust_name.chars() {
                     if c == '_' {
-                        up = true
+                        up = true;
                     } else if up {
                         out.extend(c.to_uppercase());
-                        up = false
+                        up = false;
                     } else {
-                        out.push(c)
+                        out.push(c);
                     }
                 }
                 out
             };
             let ok = attrs.iter().any(|a| *a == "#[qinvokable]" || a.starts_with("#[qsignal"));
-            exposed.insert(cxx.map(String::from).unwrap_or(camel), ok);
+            exposed.insert(cxx.map_or(camel, String::from), ok);
         }
         for entry in fs::read_dir(format!("{}/qml", env!("CARGO_MANIFEST_DIR"))).unwrap() {
             let path = entry.unwrap().path();
@@ -225,10 +248,10 @@ mod tests {
             for obj in ["Fili.", "doc."] {
                 for (i, _) in text.match_indices(obj) {
                     let name: String = text[i + obj.len()..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
-                    if text[i + obj.len() + name.len()..].starts_with('(') {
-                        if let Some(false) = exposed.get(&name) {
-                            panic!("{}: {obj}{name}() is called but not exposed to QML (missing #[qinvokable])", path.display());
-                        }
+                    if text[i + obj.len() + name.len()..].starts_with('(')
+                        && let Some(false) = exposed.get(&name)
+                    {
+                        panic!("{}: {obj}{name}() is called but not exposed to QML (missing #[qinvokable])", path.display());
                     }
                 }
             }

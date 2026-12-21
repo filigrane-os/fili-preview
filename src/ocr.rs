@@ -2,6 +2,8 @@
 // text is rendered at 300 dpi and read by tesseract (an optional package: nothing runs unless asked), which writes the page with
 // its text as an invisible layer; a page that already has text is kept as it is. The pages are put together into one PDF. Runs
 // on a thread with a MuPDF context of its own, page by page, and can be stopped.
+// Pixels and tesseract's coordinates: page sizes in i32/u32 and points as f32, bounded by a 300 dpi page
+#![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -50,10 +52,10 @@ pub fn default_languages(available: &[String], lang_env: &str) -> String {
             v.push(c);
         }
     }
-    if v.is_empty() {
-        if let Some(a) = available.first() {
-            v.push(a);
-        }
+    if v.is_empty()
+        && let Some(a) = available.first()
+    {
+        v.push(a);
     }
     v.join("+")
 }
@@ -148,6 +150,7 @@ pub struct Word {
 }
 
 /// The words of tesseract's TSV output (level 5 rows), in reading order; each (block, paragraph, line) is a line
+#[allow(clippy::many_single_char_names)] // the TSV columns: x, y, w, h and the fields
 pub fn parse_tsv(tsv: &str) -> Vec<Word> {
     let mut lines: Vec<(i64, i64, i64)> = Vec::new();
     let mut out = Vec::new();
@@ -162,12 +165,11 @@ pub fn parse_tsv(tsv: &str) -> Vec<Word> {
             continue;
         }
         let key = (n(2), n(3), n(4));
-        let line = match lines.iter().position(|k| *k == key) {
-            Some(i) => i,
-            None => {
-                lines.push(key);
-                lines.len() - 1
-            }
+        let line = if let Some(i) = lines.iter().position(|k| *k == key) {
+            i
+        } else {
+            lines.push(key);
+            lines.len() - 1
         };
         let (x, y, w, h) = (n(6) as f32, n(7) as f32, n(8) as f32, n(9) as f32);
         out.push(Word { text, rect: [x, y, x + w, y + h], line: line as i32 });
@@ -187,36 +189,35 @@ pub fn words(src: &Path, langs: &str, cache: &Path) -> Result<Vec<Word>, String>
     let _ = std::fs::create_dir_all(cache);
     let stem = format!("{:016x}", h.finish());
     let cached = cache.join(format!("{stem}.tsv"));
-    let tsv = match std::fs::read_to_string(&cached) {
-        Ok(t) => t,
-        Err(_) => {
-            let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-            let plain = ["png", "jpg", "jpeg", "tif", "tiff", "bmp", "pnm", "pgm", "ppm", "pbm"].contains(&ext.as_str());
-            let upright = if plain && crate::imageops::orientation(src) == 1 {
-                None
-            } else {
-                let p = cache.join(format!("{stem}.png"));
-                crate::imageops::load(src)?.save(&p).map_err(|e| e.to_string())?;
-                Some(p)
-            };
-            let out = Command::new(tess)
-                .arg(upright.as_deref().unwrap_or(src))
-                .args(["stdout", "-l", langs, "tsv"])
-                .stdin(Stdio::null())
-                .stderr(Stdio::piped())
-                .output()
-                .map_err(|e| e.to_string())?;
-            if let Some(p) = upright {
-                let _ = std::fs::remove_file(p);
-            }
-            if !out.status.success() {
-                let err = String::from_utf8_lossy(&out.stderr);
-                return Err(format!("tesseract: {}", err.lines().last().unwrap_or("failed")));
-            }
-            let t = String::from_utf8_lossy(&out.stdout).into_owned();
-            let _ = std::fs::write(&cached, &t);
-            t
+    let tsv = if let Ok(t) = std::fs::read_to_string(&cached) {
+        t
+    } else {
+        let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let plain = ["png", "jpg", "jpeg", "tif", "tiff", "bmp", "pnm", "pgm", "ppm", "pbm"].contains(&ext.as_str());
+        let upright = if plain && crate::imageops::orientation(src) == 1 {
+            None
+        } else {
+            let p = cache.join(format!("{stem}.png"));
+            crate::imageops::load(src)?.save(&p).map_err(|e| e.to_string())?;
+            Some(p)
+        };
+        let out = Command::new(tess)
+            .arg(upright.as_deref().unwrap_or(src))
+            .args(["stdout", "-l", langs, "tsv"])
+            .stdin(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| e.to_string())?;
+        if let Some(p) = upright {
+            let _ = std::fs::remove_file(p);
         }
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(format!("tesseract: {}", err.lines().last().unwrap_or("failed")));
+        }
+        let t = String::from_utf8_lossy(&out.stdout).into_owned();
+        let _ = std::fs::write(&cached, &t);
+        t
     };
     Ok(parse_tsv(&tsv))
 }
@@ -241,7 +242,7 @@ mod tests {
 
     #[test]
     fn default_languages_follow_the_locale() {
-        let av: Vec<String> = ["eng", "fra"].iter().map(|s| s.to_string()).collect();
+        let av: Vec<String> = ["eng", "fra"].iter().map(std::string::ToString::to_string).collect();
         assert_eq!(default_languages(&av, "fr_FR.UTF-8"), "fra+eng");
         assert_eq!(default_languages(&av, "en_GB.UTF-8"), "eng");
         assert_eq!(default_languages(&av, "de_DE.UTF-8"), "eng");

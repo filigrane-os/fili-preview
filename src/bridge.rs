@@ -657,11 +657,11 @@ fn ui_store(key: &str, value: &str) {
 
 // State of fili-theme ("light" or "dark"), like FiliTheme.qml of the fili-shell
 fn read_light() -> bool {
-    std::fs::read_to_string(state_dir().join("theme")).map(|t| t.trim() == "light").unwrap_or(false)
+    std::fs::read_to_string(state_dir().join("theme")).is_ok_and(|t| t.trim() == "light")
 }
 
 fn read_accent() -> String {
-    std::fs::read_to_string(state_dir().join("accent")).map(|t| t.trim().to_string()).unwrap_or_else(|_| "default".into())
+    std::fs::read_to_string(state_dir().join("accent")).map_or_else(|_| "default".into(), |t| t.trim().to_string())
 }
 
 pub fn args() -> Vec<String> {
@@ -697,32 +697,24 @@ fn quiet(cmd: &mut std::process::Command) -> &mut std::process::Command {
 /// Waits for changes in a directory (inotify, blocked on read: nothing wakes up while nothing changes) and calls `then`
 /// with the name of the file that changed until it returns false.
 pub fn watch_dir(dir: PathBuf, then: impl Fn(&str) -> bool + Send + 'static) {
+    // Each read is whole events: a 16-byte header (wd, mask, cookie, len of the name) then the name, NUL-padded
+    const HEADER: usize = std::mem::size_of::<libc::inotify_event>();
     std::thread::spawn(move || {
         let _ = std::fs::create_dir_all(&dir);
-        let Ok(c) = std::ffi::CString::new(dir.as_os_str().as_encoded_bytes()) else { return };
-        let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
         let mask = libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO | libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVED_FROM;
-        if fd < 0 || unsafe { libc::inotify_add_watch(fd, c.as_ptr(), mask) } < 0 {
+        let Some(mut events) = crate::sys::inotify(&dir, mask) else {
             return;
-        }
+        };
         let mut buf = [0u8; 8192];
-        loop {
-            let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
-            if n <= 0 {
-                unsafe { libc::close(fd) };
-                return;
-            }
+        while let Ok(n @ 1..) = std::io::Read::read(&mut events, &mut buf) {
             let mut at = 0usize;
-            while at + std::mem::size_of::<libc::inotify_event>() <= n as usize {
-                // SAFETY: the kernel wrote whole events into the buffer
-                let ev = unsafe { &*(buf.as_ptr().add(at) as *const libc::inotify_event) };
-                let name_start = at + std::mem::size_of::<libc::inotify_event>();
-                let name_end = (name_start + ev.len as usize).min(n as usize);
-                let raw = &buf[name_start..name_end];
-                let name = String::from_utf8_lossy(raw.split(|b| *b == 0).next().unwrap_or(&[])).into_owned();
+            while at + HEADER <= n {
+                let len = u32::from_ne_bytes([buf[at + 12], buf[at + 13], buf[at + 14], buf[at + 15]]) as usize;
+                let name_end = (at + HEADER + len).min(n);
+                let raw = &buf[at + HEADER..name_end];
+                let name = String::from_utf8_lossy(raw.split(|b| *b == 0).next().unwrap_or(&[]));
                 at = name_end;
                 if !then(&name) {
-                    unsafe { libc::close(fd) };
                     return;
                 }
             }
@@ -793,6 +785,8 @@ impl cxx_qt::Initialize for qobject::Fili {
     }
 }
 
+// QML invokables: cxx-qt exposes them as methods of the object, used or not
+#[expect(clippy::unused_self)]
 impl qobject::Fili {
     pub fn ocr_info(&self) -> QString {
         let langs = crate::ocr::languages();
@@ -811,10 +805,10 @@ impl qobject::Fili {
 
     pub fn preview_of(&self, path: &QString) -> QString {
         let p = PathBuf::from(path.to_string());
-        if crate::imageops::is_raw(&p) {
-            if let Some(out) = crate::imageops::raw_preview(&p, &app_state_dir().join("raw")) {
-                return QString::from(&out.display().to_string());
-            }
+        if crate::imageops::is_raw(&p)
+            && let Some(out) = crate::imageops::raw_preview(&p, &app_state_dir().join("raw"))
+        {
+            return QString::from(&out.display().to_string());
         }
         path.clone()
     }
@@ -884,7 +878,7 @@ impl qobject::Fili {
         engine::spawn(Priority::Urgent, move |mu| {
             // A picture is opened for the time of the rendering under a number of its own
             let mut render = |doc: i32, path: &str, page: i32, tmp: u32, scale: Option<f32>| -> Result<(Pixels, f32), String> {
-                let id = if doc > 0 { doc as u32 } else { mu.open(tmp, path).map(|_| tmp)? };
+                let id = if doc > 0 { doc as u32 } else { mu.open(tmp, path).map(|()| tmp)? };
                 let r = (|| {
                     let b = mu.bounds(id, page)?;
                     let s = scale.unwrap_or(width.max(64) as f32 / (b[2] - b[0]).max(1.0));
@@ -1042,7 +1036,7 @@ impl qobject::Fili {
         std::thread::spawn(move || {
             let json = share_run(&["peers", &proto]);
             let _ = qt.queue(move |mut f| {
-                f.as_mut().share_peers_ready(&QString::from(&proto), &QString::from(&tag), &QString::from(&json))
+                f.as_mut().share_peers_ready(&QString::from(&proto), &QString::from(&tag), &QString::from(&json));
             });
         });
     }
@@ -1240,11 +1234,12 @@ fn chars_cache() -> &'static Mutex<HashMap<CharsKey, Arc<Vec<Char>>>> {
 }
 
 fn cached_chars(key: CharsKey) -> Option<Arc<Vec<Char>>> {
-    chars_cache().lock().unwrap_or_else(|p| p.into_inner()).get(&key).cloned()
+    // A handle on the cached characters, not a copy
+    chars_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).cloned()
 }
 
 fn store_chars(key: CharsKey, chars: Arc<Vec<Char>>) {
-    let mut c = chars_cache().lock().unwrap_or_else(|p| p.into_inner());
+    let mut c = chars_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     // A few thousand pages of text at most: a simple bound, emptied when full
     if c.len() > 4000 {
         c.clear();
@@ -1258,7 +1253,8 @@ fn chars_of(doc: i32, page: i32, rev: i32) -> Arc<Vec<Char>> {
         return c;
     }
     let chars = Arc::new(engine::call(move |mu| mu.chars(doc as u32, page).unwrap_or_default()));
-    store_chars((doc, page, rev), chars.clone());
+    // One handle for the cache, one for the caller
+    store_chars((doc, page, rev), Arc::clone(&chars));
     chars
 }
 
@@ -1266,7 +1262,9 @@ fn chars_of(doc: i32, page: i32, rev: i32) -> Arc<Vec<Char>> {
 
 static NEXT_DOC: AtomicU64 = AtomicU64::new(1);
 
+// The properties of one tab, as QML reads them (each flag is its own property)
 #[derive(Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct EpDocumentRust {
     doc_id: i32,
     path: QString,
@@ -1340,9 +1338,11 @@ impl Drop for EpDocumentRust {
 }
 
 fn file_title(path: &str) -> String {
-    Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string())
+    Path::new(path).file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned())
 }
 
+// QML invokables: cxx-qt exposes them as methods of the object, used or not
+#[expect(clippy::unused_self)]
 impl qobject::EpDocument {
     pub fn open(mut self: Pin<&mut Self>, path: &QString) -> bool {
         let path = path.to_string();
@@ -1382,7 +1382,6 @@ impl qobject::EpDocument {
                         me.locked = locked;
                         me.pdf = pdf;
                         me.editable = pdf && !locked;
-                        drop(me);
                         if locked { Ok(()) } else { self.as_mut().read_pages() }
                     }
                     Err(e) => Err(e),
@@ -1422,10 +1421,11 @@ impl qobject::EpDocument {
             me.can_undo = false;
             me.can_redo = false;
             me.display = me.path.clone();
-            if kind == Some(Kind::Image) && crate::imageops::is_raw(Path::new(&path)) {
-                if let Some(p) = crate::imageops::raw_preview(Path::new(&path), &app_state_dir().join("raw")) {
-                    me.display = QString::from(&p.display().to_string());
-                }
+            if kind == Some(Kind::Image)
+                && crate::imageops::is_raw(Path::new(&path))
+                && let Some(p) = crate::imageops::raw_preview(Path::new(&path), &app_state_dir().join("raw"))
+            {
+                me.display = QString::from(&p.display().to_string());
             }
             me.annot_rev = me.annot_rev.wrapping_add(1);
         }
@@ -1495,7 +1495,8 @@ impl qobject::EpDocument {
         let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { return };
         let name = name.to_string_lossy().into_owned();
         let alive = Arc::new(AtomicBool::new(true));
-        self.as_mut().rust_mut().watching = Some(alive.clone());
+        // The flag is shared with the watching thread, which stops when it turns false
+        self.as_mut().rust_mut().watching = Some(Arc::clone(&alive));
         let qt = self.qt_thread();
         watch_dir(dir.to_path_buf(), move |changed| {
             if !alive.load(Ordering::Relaxed) {
@@ -1627,23 +1628,26 @@ impl qobject::EpDocument {
             return;
         }
         let (id, rev, count) = (self.doc_id, self.revision, self.page_count);
-        let gen_now = self.search_gen.clone();
+        let gen_now = Arc::clone(&self.search_gen);
+        // Shared by the page jobs instead of a copy of the text for each page
+        let q: Arc<str> = q.into();
         // One job per page, after the pages on screen: each one adds its places as soon as they are found
         for page in 0..count {
             let qt = self.qt_thread();
-            let q = q.clone();
-            let gen_now = gen_now.clone();
+            // Shared handles for the job of this page: the query and the generation it checks
+            let q = Arc::clone(&q);
+            let gen_now = Arc::clone(&gen_now);
             engine::spawn(Priority::Later, move |mu| {
                 if gen_now.load(Ordering::Relaxed) != generation {
                     return;
                 }
-                let chars = match cached_chars((id, page, rev)) {
-                    Some(c) => c,
-                    None => {
-                        let c = Arc::new(mu.chars(id as u32, page).unwrap_or_default());
-                        store_chars((id, page, rev), c.clone());
-                        c
-                    }
+                let chars = if let Some(c) = cached_chars((id, page, rev)) {
+                    c
+                } else {
+                    let c = Arc::new(mu.chars(id as u32, page).unwrap_or_default());
+                    // One handle for the cache, one for this job
+                    store_chars((id, page, rev), Arc::clone(&c));
+                    c
                 };
                 let places: Vec<Vec<[f32; 4]>> =
                     doc::find(&chars, &q).into_iter().map(|(a, b)| doc::boxes(&chars, a, b)).collect();
@@ -1659,7 +1663,7 @@ impl qobject::EpDocument {
                     for i in 0..places.len() {
                         me.hit_order.push((page, i));
                     }
-                    me.hit_order.sort();
+                    me.hit_order.sort_unstable();
                     me.hit_count = me.hit_order.len() as i32;
                     if !places.is_empty() {
                         me.hits.insert(page, places);
@@ -1668,7 +1672,6 @@ impl qobject::EpDocument {
                         me.searching = false;
                     }
                     me.search_rev = me.search_rev.wrapping_add(1);
-                    drop(me);
                     d.as_mut().search_changed();
                 });
             });
@@ -1712,7 +1715,7 @@ impl qobject::EpDocument {
                     from = span(from).0;
                 }
                 if page == pb && to > 0 {
-                    to = span(to.saturating_sub(if mode == 1 && to > from { 1 } else { 0 })).1.max(to);
+                    to = span(to.saturating_sub(usize::from(mode == 1 && to > from))).1.max(to);
                 }
             }
             let b = doc::boxes(&chars, from, to);
@@ -1725,7 +1728,6 @@ impl qobject::EpDocument {
         me.selection = boxes;
         me.selected_text = QString::from(text.trim_end());
         me.selection_rev = me.selection_rev.wrapping_add(1);
-        drop(me);
         self.as_mut().selection_changed();
     }
 
@@ -1739,7 +1741,6 @@ impl qobject::EpDocument {
         me.selection = if boxes.is_empty() { HashMap::new() } else { HashMap::from([(page, boxes)]) };
         me.selected_text = QString::from(&text);
         me.selection_rev = me.selection_rev.wrapping_add(1);
-        drop(me);
         self.as_mut().selection_changed();
     }
 
@@ -1752,7 +1753,6 @@ impl qobject::EpDocument {
         me.selection = HashMap::from([(page, doc::boxes(&chars, 0, chars.len()))]);
         me.selected_text = QString::from(doc::text(&chars, 0, chars.len()).trim_end());
         me.selection_rev = me.selection_rev.wrapping_add(1);
-        drop(me);
         self.as_mut().selection_changed();
     }
 
@@ -1764,7 +1764,6 @@ impl qobject::EpDocument {
         me.selection.clear();
         me.selected_text = QString::default();
         me.selection_rev = me.selection_rev.wrapping_add(1);
-        drop(me);
         self.as_mut().selection_changed();
     }
 
@@ -1812,12 +1811,13 @@ impl qobject::EpDocument {
 
     pub fn reduce(mut self: Pin<&mut Self>, megabytes: f64) -> i32 {
         let run = self.reduce_gen.fetch_add(1, Ordering::Relaxed) + 1;
-        let generation = self.reduce_gen.clone();
+        // Shared with the worker, which stops when a newer run bumps it
+        let generation = Arc::clone(&self.reduce_gen);
         let target = (megabytes.max(0.01) * 1e6) as u64;
         let (id, pdf, opened) = (self.doc_id as u32, self.pdf, self.opened);
         let image = self.kind.to_string() == "image";
         let source = PathBuf::from(if image { self.display.to_string() } else { self.path.to_string() });
-        let original = std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0);
+        let original = std::fs::metadata(&source).map_or(0, |m| m.len());
         // One folder per run, the older ones removed
         let base = reduce_dir();
         if let Ok(read) = std::fs::read_dir(&base) {
@@ -1864,7 +1864,7 @@ impl qobject::EpDocument {
                 std::thread::spawn(move || {
                     let r = r.and_then(|()| crate::reduce::pdf(&plain, target, &dir, &go_on));
                     let _ = std::fs::remove_file(&plain);
-                    answer(r)
+                    answer(r);
                 });
             });
         }
@@ -1877,7 +1877,8 @@ impl qobject::EpDocument {
         if langs.is_empty() {
             return run as i32;
         }
-        let generation = self.ocr_gen.clone();
+        // Shared with the worker, which stops when a newer run bumps it
+        let generation = Arc::clone(&self.ocr_gen);
         let (id, pdf, opened) = (self.doc_id as u32, self.pdf, self.opened);
         let image = self.kind.to_string() == "image";
         let source = PathBuf::from(if image { self.display.to_string() } else { self.path.to_string() });
@@ -1892,7 +1893,7 @@ impl qobject::EpDocument {
         let answer = move |o: Result<crate::ocr::Outcome, String>| {
             let json = match o {
                 Ok(o) => {
-                    let size = std::fs::metadata(&o.path).map(|m| m.len()).unwrap_or(0);
+                    let size = std::fs::metadata(&o.path).map_or(0, |m| m.len());
                     json!({ "ok": true, "path": o.path.display().to_string(), "read": o.read, "kept": o.kept,
                         "size_text": crate::reduce::megabytes(size) })
                 }
@@ -1916,7 +1917,7 @@ impl qobject::EpDocument {
                 if src.starts_with(work_dir()) {
                     let _ = std::fs::remove_file(&src);
                 }
-                answer(r)
+                answer(r);
             });
         };
         if image {
@@ -2020,8 +2021,10 @@ impl qobject::EpDocument {
         let target = dest.clone();
         let r = engine::call(move |mu| {
             mu.new_pdf(tmp)?;
-            let r =
-                pages.iter().try_for_each(|p| mu.copy_page(tmp, -1, id, *p)).and_then(|_| mu.save_pdf(tmp, &target, true, false));
+            let r = pages
+                .iter()
+                .try_for_each(|p| mu.copy_page(tmp, -1, id, *p))
+                .and_then(|()| mu.save_pdf(tmp, &target, true, false));
             mu.close(tmp);
             r
         });
@@ -2068,7 +2071,7 @@ impl qobject::EpDocument {
         let id = self.doc_id as u32;
         let target = tmp.display().to_string();
         let written = engine::call(move |mu| mu.save_pdf(id, &target, false, false));
-        let r = written.and_then(|_| {
+        let r = written.and_then(|()| {
             self.as_mut().rust_mut().own_write = Some(Instant::now());
             crate::save::swap_in(&original, &tmp, &app_state_dir().join("originals"))
         });
@@ -2098,7 +2101,7 @@ impl qobject::EpDocument {
         let exists = dest.exists();
         let target = if exists { crate::save::sibling_temp(&dest) } else { dest.clone() };
         let t = target.display().to_string();
-        let r = engine::call(move |mu| mu.save_pdf(id, &t, false, false)).and_then(|_| {
+        let r = engine::call(move |mu| mu.save_pdf(id, &t, false, false)).and_then(|()| {
             if exists {
                 crate::save::swap_in(&dest, &target, &app_state_dir().join("originals")).map(|_| ())
             } else {
@@ -2107,7 +2110,7 @@ impl qobject::EpDocument {
             }
         });
         if let Err(e) = r {
-            let _ = std::fs::remove_file(&target).ok().filter(|_| exists);
+            let _ = std::fs::remove_file(&target).ok().filter(|()| exists);
             return QString::from(&e);
         }
         // The tab now shows the new file
@@ -2329,7 +2332,7 @@ impl qobject::EpDocument {
         r.is_ok()
     }
 
-    /// Redacts each (page, boxes) at once (see Mu::redact); the answer for the window
+    /// Redacts each (page, boxes) at once (see `Mu::redact`); the answer for the window
     fn redact_pages(mut self: Pin<&mut Self>, jobs: Vec<(i32, Vec<[f32; 4]>)>) -> QString {
         if !self.editable {
             return QString::from(&json!({ "ok": false, "error": i18n::tr("Only a PDF can be redacted") }).to_string());
@@ -2366,7 +2369,9 @@ impl qobject::EpDocument {
             serde_json::from_str::<Vec<f64>>(&points.to_string()).unwrap_or_default().into_iter().map(|x| x as f32).collect();
         // Two corners each, in any order
         let rects: Vec<[f32; 4]> = v
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| [c[0].min(c[2]), c[1].min(c[3]), c[0].max(c[2]), c[1].max(c[3])])
             .filter(|r| r[2] - r[0] > 1.0 && r[3] - r[1] > 1.0)
             .collect();
@@ -2428,7 +2433,6 @@ impl qobject::EpDocument {
         me.can_undo = at > 0;
         me.can_redo = at < me.img_steps.len();
         me.revision = me.revision.wrapping_add(1);
-        drop(me);
         self.as_mut().changed();
     }
 
@@ -2437,7 +2441,7 @@ impl qobject::EpDocument {
         let src = PathBuf::from(self.display.to_string());
         let result = crate::imageops::load(&src).and_then(|img| crate::imageops::apply(img, &op)).and_then(|img| {
             let dest = files::temp_file(&app_state_dir().join("work"), "png");
-            crate::imageops::save(&img, &dest).map(|_| dest)
+            crate::imageops::save(&img, &dest).map(|()| dest)
         });
         match result {
             Ok(dest) => {
@@ -2479,7 +2483,7 @@ impl qobject::EpDocument {
         } else {
             crate::imageops::load(&source).and_then(|img| crate::imageops::save(&img, &write_to))
         };
-        let r = written.and_then(|_| {
+        let r = written.and_then(|()| {
             if over {
                 self.as_mut().rust_mut().own_write = Some(Instant::now());
             }
@@ -2530,9 +2534,10 @@ impl qobject::EpDocument {
 }
 
 /// "#rrggbb" as three components 0..1 (sand when it cannot be read)
+#[allow(clippy::many_single_char_names)] // colour components
 fn rgb_of(c: &str) -> [f32; 3] {
     let h = c.trim_start_matches('#');
-    let n = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).map(|v| v as f32 / 255.0);
+    let n = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).map(|v| f32::from(v) / 255.0);
     match (n(0), n(2), n(4)) {
         (Some(r), Some(g), Some(b)) if h.len() == 6 => [r, g, b],
         _ => [0.82, 0.75, 0.57],
@@ -2598,17 +2603,18 @@ fn frame_cache() -> &'static Mutex<FrameCache> {
 }
 
 fn cached_frame(key: &FrameKey) -> Option<Arc<Frame>> {
-    let mut c = frame_cache().lock().unwrap_or_else(|p| p.into_inner());
+    let mut c = frame_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     c.tick += 1;
     let tick = c.tick;
     c.frames.get_mut(key).map(|(f, t)| {
         *t = tick;
-        f.clone()
+        // A handle on the cached pixels, not a copy
+        Arc::clone(f)
     })
 }
 
 fn store_frame(key: FrameKey, frame: Arc<Frame>) {
-    let mut c = frame_cache().lock().unwrap_or_else(|p| p.into_inner());
+    let mut c = frame_cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     c.tick += 1;
     let tick = c.tick;
     c.bytes += frame.data.len();
@@ -2680,9 +2686,13 @@ impl qobject::PageView {
         let want = Want { doc, page, zoom, dpr: if dpr > 0.0 { dpr } else { 1.0 }, revision, view: (vx, vy, vw, vh), thumbnail };
         let size = self.size();
         let sized = (size.width(), size.height());
-        if (want == self.want && sized == self.sized) || doc <= 0 || page < 0 || zoom <= 0.0 {
+        // Exact comparisons on purpose: the same numbers from QML mean nothing changed
+        #[allow(clippy::float_cmp)]
+        let unchanged = want == self.want && sized == self.sized;
+        if unchanged || doc <= 0 || page < 0 || zoom <= 0.0 {
             return;
         }
+        #[allow(clippy::float_cmp)]
         let moved_only = want.doc == self.want.doc
             && want.page == self.want.page
             && want.revision == self.want.revision
@@ -2740,7 +2750,7 @@ impl qobject::PageView {
             return;
         }
         let clip = (x0, y0, x1 - x0, y1 - y0);
-        if self.tile.as_ref().is_some_and(|t| t.clip == Some(clip) && scale_key(t.scale as f64) == scale_key(s)) {
+        if self.tile.as_ref().is_some_and(|t| t.clip == Some(clip) && scale_key(f64::from(t.scale)) == scale_key(s)) {
             return;
         }
         self.as_mut().request(s, Some(clip), priority, token, false);
@@ -2759,16 +2769,16 @@ impl qobject::PageView {
         if let Some(f) = cached_frame(&key) {
             let mut me = self.as_mut().rust_mut();
             if base {
-                me.base = Some(f)
+                me.base = Some(f);
             } else {
-                me.tile = Some(f)
+                me.tile = Some(f);
             }
-            drop(me);
             self.as_mut().update();
             return;
         }
         let qt = self.qt_thread();
-        let current = self.token.clone();
+        // Shared with the render job, skipped when a newer request bumps it
+        let current = Arc::clone(&self.token);
         engine::spawn(priority, move |mu| {
             // A request that a newer one replaced (scrolled past, zoomed again) is skipped
             if current.load(Ordering::Relaxed) != token {
@@ -2778,7 +2788,8 @@ impl qobject::PageView {
             let Ok(px) = mu.render(w.doc as u32, w.page, scale as f32, clip) else { return };
             let ms = started.elapsed().as_secs_f64() * 1000.0;
             let frame = Arc::new(Frame { w: px.w, h: px.h, data: px.data, clip, scale: scale as f32 });
-            store_frame(key, frame.clone());
+            // One handle for the cache, one for the item
+            store_frame(key, Arc::clone(&frame));
             let _ = qt.queue(move |mut v| {
                 if v.want.doc != w.doc || v.want.page != w.page || v.want.revision != w.revision {
                     return;
@@ -2811,9 +2822,9 @@ impl qobject::PageView {
                 None => QRect::new(0, 0, iw, ih),
                 Some((x, y, _, _)) => {
                     // The tile was drawn at the current scale: its pixels map back to item pixels by the pixel ratio
-                    let k = (self.want.zoom * dpr) / frame.scale as f64;
+                    let k = (self.want.zoom * dpr) / f64::from(frame.scale);
                     let f = |v: f64| (v / dpr / k).round() as i32;
-                    QRect::new(f(x as f64), f(y as f64), f(frame.w as f64), f(frame.h as f64))
+                    QRect::new(f(f64::from(x)), f(f64::from(y)), f(f64::from(frame.w)), f(f64::from(frame.h)))
                 }
             };
             // SAFETY: the pixels outlive `image`, dropped at the end of this iteration, and are tightly packed RGBA8

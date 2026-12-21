@@ -1,6 +1,8 @@
 // Documents of Épreuve: what kind of file it is, and the text logic shared by every paged document (search, selection) over the
 // characters MuPDF finds on a page (src/doc/mupdf.rs). Pure functions, tested below; the worker is src/doc/engine.rs.
 pub mod engine;
+// The MuPDF shim: raw FFI, wrapped here in the safe `Mu` (each block says why it holds)
+#[allow(unsafe_code)]
 pub mod mupdf;
 
 use mupdf::Char;
@@ -9,7 +11,7 @@ use std::path::Path;
 /// How a file is shown
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
-    /// Pages drawn by MuPDF: PDF, EPUB, comics (CBZ), XPS, FB2, MOBI
+    /// Pages drawn by `MuPDF`: PDF, EPUB, comics (CBZ), XPS, FB2, MOBI
     Paged,
     /// A picture drawn by Qt (its image plugins: WebP, TIFF, AVIF, HEIC, JPEG XL, SVG...)
     Image,
@@ -109,9 +111,8 @@ fn read_head(path: &Path, n: usize) -> Vec<u8> {
 // The bytes up to the last complete UTF-8 character (a character may be cut at the end of the sample)
 fn utf8_prefix(b: &[u8]) -> &[u8] {
     match std::str::from_utf8(b) {
-        Ok(_) => b,
         Err(e) if e.error_len().is_none() => &b[..e.valid_up_to()],
-        Err(_) => b,
+        _ => b,
     }
 }
 
@@ -130,7 +131,8 @@ pub fn syntax_name(path: &Path) -> Option<&'static str> {
         "c" | "h" => "C",
         "cc" | "cpp" | "cxx" | "hpp" | "hh" => "C++",
         "py" | "pyw" => "Python",
-        "js" | "mjs" | "cjs" => "JavaScript",
+        // QML's syntax is JavaScript's, close enough for colours
+        "js" | "mjs" | "cjs" | "qml" => "JavaScript",
         "ts" | "tsx" => "TypeScript",
         "go" => "Go",
         "java" => "Java",
@@ -148,7 +150,6 @@ pub fn syntax_name(path: &Path) -> Option<&'static str> {
         "sql" => "SQL",
         "diff" | "patch" => "Diff",
         "tex" => "LaTeX",
-        "qml" => "JavaScript",
         "cs" => "C#",
         "swift" => "Swift",
         "hs" => "Haskell",
@@ -238,7 +239,7 @@ pub fn block(chars: &[Char], r: [f32; 4]) -> (Vec<[f32; 4]>, String) {
     let (left, right) = (r[0].min(r[2]), r[0].max(r[2]));
     let (top, bottom) = (r[1].min(r[3]), r[1].max(r[3]));
     let inside = |c: &Char| {
-        let (x, y) = ((c.rect[0] + c.rect[2]) / 2.0, (c.rect[1] + c.rect[3]) / 2.0);
+        let (x, y) = (f32::midpoint(c.rect[0], c.rect[2]), f32::midpoint(c.rect[1], c.rect[3]));
         // An end-of-line marker has no width: it is never part of a block
         c.rect[2] - c.rect[0] > 0.0 && (left..=right).contains(&x) && (top..=bottom).contains(&y)
     };
@@ -269,7 +270,7 @@ pub fn text(chars: &[Char], from: usize, to: usize) -> String {
     chars[from.min(chars.len())..to.min(chars.len())].iter().map(|c| c.c).collect::<String>()
 }
 
-/// The text of a page with a line break wherever MuPDF starts a new line (Compare reads it line by line)
+/// The text of a page with a line break wherever `MuPDF` starts a new line (Compare reads it line by line)
 pub fn text_lines(chars: &[Char]) -> String {
     let mut out = String::with_capacity(chars.len() + 16);
     let mut line = None;
@@ -313,7 +314,7 @@ pub fn index_at(chars: &[Char], x: f32, y: f32) -> usize {
             0.0
         }
     };
-    let score = |b: &[f32; 4]| (gap(y, b[1], b[3]), gap(x, b[0], b[2]), (y - (b[1] + b[3]) / 2.0).abs());
+    let score = |b: &[f32; 4]| (gap(y, b[1], b[3]), gap(x, b[0], b[2]), (y - f32::midpoint(b[1], b[3])).abs());
     let Some(line) =
         lines.iter().min_by(|a, b| score(&a.1).partial_cmp(&score(&b.1)).unwrap_or(std::cmp::Ordering::Equal)).map(|(l, _)| *l)
     else {
@@ -324,7 +325,7 @@ pub fn index_at(chars: &[Char], x: f32, y: f32) -> usize {
     let last = *in_line.last().unwrap_or(&first);
     for &i in &in_line {
         let r = chars[i].rect;
-        if r[2] - r[0] > 0.0 && x < (r[0] + r[2]) / 2.0 {
+        if r[2] - r[0] > 0.0 && x < f32::midpoint(r[0], r[2]) {
             return i;
         }
     }
@@ -360,7 +361,9 @@ pub fn line_at(chars: &[Char], i: usize) -> (usize, usize) {
     (a, b)
 }
 
+// Test pages: a few characters and lines
 #[cfg(test)]
+#[allow(clippy::cast_precision_loss)]
 mod tests {
     use super::*;
 

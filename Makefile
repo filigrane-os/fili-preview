@@ -38,6 +38,7 @@ test:
 
 check:
 	$(CARGO) fmt --check
+	$(CARGO) clippy --release --locked --all-targets -- -D warnings
 	$(MAKE) test
 
 install: build install-data

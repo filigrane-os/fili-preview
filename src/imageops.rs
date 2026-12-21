@@ -1,6 +1,8 @@
 // Pictures on the Rust side: their size and orientation (EXIF), and the operations of the Markup bar on their pixels (crop, turn,
 // flip, resize, blur or pixelate a region) with the export to PNG, JPEG, WebP or PDF. The formats only Qt reads (AVIF, HEIC,
 // JPEG XL) are shown by Qt and exported through a PNG the window grabs.
+// Pixel arithmetic: sizes and coordinates move between u32 (image), i32 (Qt) and f64 (scales), all bounded by the picture
+#![allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 use std::path::Path;
 
 /// EXIF orientation (1 to 8): 5 to 8 are turned a quarter, so width and height swap
@@ -93,11 +95,12 @@ pub enum Op {
 
 impl Op {
     /// From the JSON of the window: {"op": "crop", "r": [x, y, w, h]}, {"op": "rotate", "deg": 90}, {"op": "resize", "w": 800, "h": 600}
+    #[allow(clippy::many_single_char_names)] // the JSON's own keys: r, w, h, deg
     pub fn parse(json: &str) -> Option<Op> {
         let v: serde_json::Value = serde_json::from_str(json).ok()?;
         let r = || -> Option<(u32, u32, u32, u32)> {
             let a = v["r"].as_array()?;
-            let n = |i: usize| a.get(i).and_then(|x| x.as_f64()).map(|x| x.max(0.0).round() as u32);
+            let n = |i: usize| a.get(i).and_then(serde_json::Value::as_f64).map(|x| x.max(0.0).round() as u32);
             Some((n(0)?, n(1)?, n(2)?, n(3)?))
         };
         Some(match v["op"].as_str()? {
@@ -165,7 +168,7 @@ pub fn apply(img: image::DynamicImage, op: &Op) -> Result<image::DynamicImage, S
                     image::imageops::resize(&part, (w / cell).max(1), (h / cell).max(1), image::imageops::FilterType::Triangle);
                 image::imageops::resize(&small, w, h, image::imageops::FilterType::Nearest)
             };
-            image::imageops::replace(&mut out, &changed, x as i64, y as i64);
+            image::imageops::replace(&mut out, &changed, i64::from(x), i64::from(y));
             image::DynamicImage::ImageRgba8(out)
         }
     })
@@ -186,6 +189,7 @@ pub fn is_raw(path: &Path) -> bool {
 /// The JPEG starting at `start` (its SOI): width, height and where it ends (after its EOI). The segments are walked by their
 /// lengths (an EXIF thumbnail inside APP1 is skipped whole), the entropy-coded data scanned for a marker that is not stuffing or
 /// a restart.
+#[allow(clippy::many_single_char_names)] // the JPEG layout terms: data, index, width, height, marker
 fn jpeg_at(d: &[u8], start: usize) -> Option<(u32, u32, usize)> {
     let mut i = start + 2;
     let mut size = None;
@@ -208,8 +212,8 @@ fn jpeg_at(d: &[u8], start: usize) -> Option<(u32, u32, usize)> {
         }
         // Start of frame (not DHT C4, JPG C8, DAC CC): its height and width
         if (0xc0..=0xcf).contains(&m) && ![0xc4, 0xc8, 0xcc].contains(&m) {
-            let h = u16::from_be_bytes([*d.get(i + 5)?, *d.get(i + 6)?]) as u32;
-            let w = u16::from_be_bytes([*d.get(i + 7)?, *d.get(i + 8)?]) as u32;
+            let h = u32::from(u16::from_be_bytes([*d.get(i + 5)?, *d.get(i + 6)?]));
+            let w = u32::from(u16::from_be_bytes([*d.get(i + 7)?, *d.get(i + 8)?]));
             size = Some((w, h));
         }
         i += 2 + len;
@@ -235,14 +239,16 @@ pub fn biggest_jpeg(data: &[u8]) -> Option<(&[u8], u32, u32)> {
     let mut best: Option<(usize, usize, u32, u32)> = None;
     let mut i = 0;
     while i + 3 < data.len() {
-        if data[i] == 0xff && data[i + 1] == 0xd8 && data[i + 2] == 0xff {
-            if let Some((w, h, end)) = jpeg_at(data, i) {
-                if best.is_none_or(|b| (w as u64 * h as u64) > (b.2 as u64 * b.3 as u64)) {
-                    best = Some((i, end, w, h));
-                }
-                i = end;
-                continue;
+        if data[i] == 0xff
+            && data[i + 1] == 0xd8
+            && data[i + 2] == 0xff
+            && let Some((w, h, end)) = jpeg_at(data, i)
+        {
+            if best.is_none_or(|b| (u64::from(w) * u64::from(h)) > (u64::from(b.2) * u64::from(b.3))) {
+                best = Some((i, end, w, h));
             }
+            i = end;
+            continue;
         }
         i += 1;
     }
