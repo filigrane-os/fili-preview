@@ -35,6 +35,11 @@ ApplicationWindow {
     readonly property bool hasPages: paged && doc.pageCount > 0 && !doc.locked
     property int tabsRev: 0
     readonly property var tabModel: { tabsRev; return tabs.map(t => ({ label: (isDirty(t) ? "• " : "") + t.doc.title })); }
+    // A menu at a point of the window: a theme may inset the content ([decor] window_top, window_frame), where the menu is
+    function openMenuAt(menu, x, y, entries) {
+        const p = menu.mapFromItem(null, x, y);
+        menu.open(p.x, p.y, entries);
+    }
     // Edits not saved: of the document, or the markup of a picture
     function isDirty(t) { return t.doc.dirty || t.view.marks.length > 0; }
     readonly property bool dirty: tab !== null && (doc.dirty || view.marks.length > 0)
@@ -55,10 +60,10 @@ ApplicationWindow {
             onTextMarked: win.markSelection()
             onFieldChoice: (page, field, x, y) => {
                 win.choiceField = { page: page, index: field.index };
-                menu.open(x, y, field.options.map(o => ({ id: "choice:" + o, label: o, checked: o === field.value })));
+                win.openMenuAt(menu, x, y, field.options.map(o => ({ id: "choice:" + o, label: o, checked: o === field.value })));
             }
             onLinkActivated: uri => Fili.openUrl(uri)
-            onContextRequested: (x, y) => menu.open(x, y, win.contextMenu())
+            onContextRequested: (x, y) => win.openMenuAt(menu, x, y, win.contextMenu())
         }
     }
 
@@ -1286,7 +1291,7 @@ ApplicationWindow {
                         hoverEnabled: true
                         onClicked: {
                             const p = mapToItem(null, 0, height);
-                            menu.open(p.x, p.y + 4, win.zoomMenu());
+                            win.openMenuAt(menu, p.x, p.y + 4, win.zoomMenu());
                         }
                     }
                     Accessible.role: Accessible.Button
@@ -1504,7 +1509,7 @@ ApplicationWindow {
                                                 win.pickedPages = [];
                                             win.view.goTo(thumb.index, 0);
                                             const p = mapToItem(null, m.x, m.y);
-                                            menu.open(p.x, p.y, win.pageMenu(thumb.index));
+                                            win.openMenuAt(menu, p.x, p.y, win.pageMenu(thumb.index));
                                             return;
                                         }
                                         win.pickPage(thumb.index, m.modifiers);
@@ -1566,7 +1571,7 @@ ApplicationWindow {
                         label: Fili.tr("Page %1").replace("%1", modelData + 1)
                         selected: win.view !== null && win.view.currentPage === modelData
                         onClicked: win.view.goTo(modelData, 0)
-                        onContextRequested: (x, y) => menu.open(x, y, [{ id: "bookmark-page:" + modelData, label: Fili.tr("Remove Bookmark") }])
+                        onContextRequested: (x, y) => win.openMenuAt(menu, x, y, [{ id: "bookmark-page:" + modelData, label: Fili.tr("Remove Bookmark") }])
                     }
                 }
             }
@@ -1584,7 +1589,7 @@ ApplicationWindow {
                     label: (names[modelData.type] || Fili.tr("Annotation")) + (modelData.contents !== "" ? " · " + modelData.contents : "")
                     count: String(modelData.page + 1)
                     onClicked: win.view.reveal(modelData.page, modelData.r)
-                    onContextRequested: (x, y) => menu.open(x, y, [{ id: "annot-delete:" + modelData.page + ":" + modelData.index, label: Fili.tr("Delete Annotation"), danger: true }])
+                    onContextRequested: (x, y) => win.openMenuAt(menu, x, y, [{ id: "annot-delete:" + modelData.page + ":" + modelData.index, label: Fili.tr("Delete Annotation"), danger: true }])
                 }
             }
             Text {
@@ -1667,7 +1672,7 @@ ApplicationWindow {
         }
             onContextRequested: (i, x, y) => {
                 win.select(i);
-                menu.open(x, y, [{ id: "close-tab", label: Fili.tr("Close Tab"), hint: "Ctrl+W" }, { id: "detach-tab", label: Fili.tr("Move Tab to New Window"), enabled: win.actions["detach-tab"].on() }, { id: "separator", separator: true }, { id: "reveal", label: Fili.tr("Show in Casier") }]);
+                win.openMenuAt(menu, x, y, [{ id: "close-tab", label: Fili.tr("Close Tab"), hint: "Ctrl+W" }, { id: "detach-tab", label: Fili.tr("Move Tab to New Window"), enabled: win.actions["detach-tab"].on() }, { id: "separator", separator: true }, { id: "reveal", label: Fili.tr("Show in Casier") }]);
             }
         }
         Item {
