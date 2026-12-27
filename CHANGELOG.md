@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.0
+
+- Themes may bring ornaments ([decor] of the theme file, see the noel theme): snow, a frame and figures around the window, in the sidebar, on dialogs and buttons. A window that is already open takes them, and gives them back, when the theme changes. Nothing changes under a theme without them (fili-ui kit v0.43.1).
+- Menus open at the pointer when the theme insets the content of the window.
+
 ## 1.10.0
 
 - Export as PDF and Print work for every kind of file Épreuve opens: a picture MuPDF does not read (WebP, ICO, a RAW
